@@ -111,6 +111,7 @@ export function TaskDetailPage() {
     const all = usersData?.items ?? [];
     const myRank = user ? HIERARCHY_RANK[user.hierarchyLevel] : 1;
     return all.filter((emp) => {
+      if (emp.hierarchyLevel === 'SSS') return false;
       if (user?.roles.includes('SUPER_ADMIN') || user?.hierarchyLevel === 'SSS') return emp.id !== user?.id;
       return HIERARCHY_RANK[emp.hierarchyLevel] < myRank;
     });
@@ -271,7 +272,7 @@ export function TaskDetailPage() {
     (user?.ledDepartments.some((d) => d.id === task.assignedDepartmentId) ?? false);
   const isAssignee = task.mainAssigneeId === user?.id || task.assignees.some((a) => a.userId === user?.id);
   const isActive = task.status !== 'COMPLETED' && task.status !== 'CANCELLED';
-  const canWork = isActive && (isAssignee || isLedDept || isExec);
+  const canWork = isActive && (isAssignee || (task.assignmentType === 'DEPARTMENT' && isLedDept));
   const canCreateSubtask = isActive && (isLedDept || isExec || task.mainAssigneeId === user?.id);
   const canApproveTask = task.status === 'SUBMITTED' && (isExec || task.createdBy === user?.id);
   const declinedReasonText = extractDeclineReason(task.submissionNote);

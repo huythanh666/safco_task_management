@@ -110,10 +110,16 @@ export function CreateTaskPage() {
   const assignableEmployees = useMemo(() => {
     const all = usersData?.items ?? [];
     return all.filter((emp) => {
+      if (emp.hierarchyLevel === 'SSS') return false;
       if (user?.roles.includes('SUPER_ADMIN') || user?.hierarchyLevel === 'SSS') return emp.id !== user?.id;
       return HIERARCHY_RANK[emp.hierarchyLevel] < myRank;
     });
   }, [usersData, user, myRank]);
+
+  const assignableDepartments = useMemo(
+    () => (departments ?? []).filter((d) => d.code !== 'BGD'),
+    [departments]
+  );
 
   const mutation = useMutation({
     mutationFn: async (args: { values: CreateTaskForm; confirmBorrow: boolean }) => {
@@ -245,7 +251,7 @@ export function CreateTaskPage() {
             <label className="label-field">Phòng ban phụ trách *</label>
             <select {...register('assignedDepartmentId')} className="input-field">
               <option value="">-- Chọn phòng ban --</option>
-              {departments?.map((d) => (
+              {assignableDepartments.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name} ({d.memberCount} nhân sự)
                 </option>

@@ -41,6 +41,12 @@ export function assertCanAssignToTarget(
   assigner: AuthUser,
   target: { id: number; fullName: string; hierarchyLevel: HierarchyLevel }
 ): void {
+  if (target.hierarchyLevel === HierarchyLevel.SSS) {
+    throw new ForbiddenError(
+      `Không thể giao việc cho ${target.fullName} (${HIERARCHY_DISPLAY_LABELS.SSS}).`,
+      'HIERARCHY_VIOLATION'
+    );
+  }
   if (assigner.roles.includes(RoleCode.SUPER_ADMIN) || assigner.hierarchyLevel === HierarchyLevel.SSS) {
     return;
   }
@@ -83,6 +89,7 @@ export function buildTaskScopeWhere(user: AuthUser): Prisma.TaskWhereInput {
 
 export interface TaskAccessSubject {
   id: number;
+  assignmentType?: 'DIRECT' | 'DEPARTMENT';
   createdBy: number;
   mainAssigneeId: number;
   assignedDepartmentId: number | null;
@@ -112,10 +119,15 @@ export function canManageDepartmentTask(user: AuthUser, task: TaskAccessSubject)
 }
 
 export function canWorkOnTask(user: AuthUser, task: TaskAccessSubject): boolean {
-  if (isExecutive(user)) return true;
   if (task.mainAssigneeId === user.id) return true;
-  if (task.assignedDepartmentId && user.ledDepartmentIds.includes(task.assignedDepartmentId)) return true;
   if (task.assignees?.some((a) => a.userId === user.id)) return true;
+  if (
+    task.assignmentType === 'DEPARTMENT' &&
+    task.assignedDepartmentId &&
+    user.ledDepartmentIds.includes(task.assignedDepartmentId)
+  ) {
+    return true;
+  }
   return false;
 }
 

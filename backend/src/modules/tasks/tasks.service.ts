@@ -194,6 +194,9 @@ export class TasksService {
         },
       });
       if (!dept) throw new BadRequestError('Phòng ban phụ trách không tồn tại hoặc đã ngừng hoạt động.');
+      if (dept.code === 'BGD') {
+        throw new BadRequestError('Không thể giao công việc phòng ban cho Ban Giám Đốc.');
+      }
       if (!dept.leadUserId) {
         throw new BadRequestError('Phòng ban chưa có Trưởng phòng phụ trách. Vui lòng gán Trưởng phòng trước.');
       }
