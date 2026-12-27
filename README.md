@@ -4,9 +4,19 @@ Hệ thống Quản lý Giao việc Doanh nghiệp cho Công ty SAFCO: giao vi�
 
 ## Trạng thái dự án
 
-- **Giai đoạn hiện tại:** Hoàn tất **Lần 1–6** (Kiến trúc & ERD, Database & Core Backend, Frontend 18 trang, Quản lý File bảo mật, Deadline & Tự động nhắc Redis/BullMQ, và Tích hợp Zalo Bot Platform — `Bot Safco Agent`)
+- **Giai đoạn hiện tại:** **Hoàn tất cả 7/7 Lần triển khai** (Kiến trúc & ERD, Database & Core Backend, Frontend 18 trang, Quản lý File bảo mật, Tự động nhắc Deadline Redis/BullMQ, Zalo Bot Platform, và Kiểm thử toàn diện & Đóng gói Production Docker/Nginx)
 - **Thư mục mã nguồn:** `D:\projects\safco_giao_viec`
 - **Repository GitHub:** https://github.com/huythanh666/safco_task_management.git
+
+## Tài liệu chi tiết
+
+1. [Kiến trúc hệ thống & Quy tắc nghiệp vụ](docs/architecture.md)
+2. [Thiết kế Cơ sở dữ liệu & ERD (23 bảng)](docs/erd.md)
+3. [Bản thiết kế Prisma Schema (MySQL)](docs/database-schema.prisma)
+4. [Thiết kế RESTful API (14 phân hệ)](docs/api-plan.md)
+5. [Lộ trình phát triển 7 bước](docs/roadmap.md)
+6. [Hướng dẫn tích hợp Zalo Bot Platform](docs/zalo-oa-setup.md)
+7. [Hướng dẫn triển khai Production, Migration & Backup/Restore](docs/deployment.md)
 
 ## Hướng dẫn chạy Frontend & Backend (Lần 3)
 
