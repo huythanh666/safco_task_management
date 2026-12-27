@@ -1,0 +1,269 @@
+import {
+  AuditLogItem,
+  AuthUserProfile,
+  DashboardReport,
+  DeadlinesDashboard,
+  DepartmentItem,
+  EmployeeItem,
+  HolidayItem,
+  NotificationItem,
+  PaginationMeta,
+  PerformanceReport,
+  SubtaskItem,
+  SystemSettingItem,
+  TaskApprovalItem,
+  TaskCommentItem,
+  TaskItem,
+  TaskStatus,
+} from '../types';
+import { apiClient } from './client';
+
+export const authApi = {
+  login: async (email: string, password: string) => {
+    const res = await apiClient.post('/auth/login', { email, password });
+    return res.data.data as { accessToken: string; refreshToken: string; user: AuthUserProfile };
+  },
+  me: async () => {
+    const res = await apiClient.get('/auth/me');
+    return res.data.data as AuthUserProfile;
+  },
+  logout: async (refreshToken?: string | null) => {
+    await apiClient.post('/auth/logout', { refreshToken });
+  },
+  changePassword: async (currentPassword: string, newPassword: string) => {
+    const res = await apiClient.patch('/auth/change-password', { currentPassword, newPassword });
+    return res.data.data;
+  },
+};
+
+export const usersApi = {
+  list: async (params?: Record<string, unknown>) => {
+    const res = await apiClient.get('/users', { params });
+    return { items: res.data.data as EmployeeItem[], pagination: res.data.pagination as PaginationMeta };
+  },
+  create: async (payload: Record<string, unknown>) => {
+    const res = await apiClient.post('/users', payload);
+    return res.data.data as EmployeeItem;
+  },
+  update: async (id: number, payload: Record<string, unknown>) => {
+    const res = await apiClient.patch(`/users/${id}`, payload);
+    return res.data.data as EmployeeItem;
+  },
+  updateProfile: async (payload: { fullName?: string; phone?: string | null }) => {
+    const res = await apiClient.patch('/users/me/profile', payload);
+    return res.data.data as EmployeeItem;
+  },
+  remove: async (id: number) => {
+    await apiClient.delete(`/users/${id}`);
+  },
+};
+
+export const departmentsApi = {
+  list: async () => {
+    const res = await apiClient.get('/departments');
+    return res.data.data as DepartmentItem[];
+  },
+  getById: async (id: number) => {
+    const res = await apiClient.get(`/departments/${id}`);
+    return res.data.data as DepartmentItem;
+  },
+  create: async (payload: Record<string, unknown>) => {
+    const res = await apiClient.post('/departments', payload);
+    return res.data.data as DepartmentItem;
+  },
+  update: async (id: number, payload: Record<string, unknown>) => {
+    const res = await apiClient.patch(`/departments/${id}`, payload);
+    return res.data.data as DepartmentItem;
+  },
+  addMember: async (deptId: number, userId: number, isPrimary = false) => {
+    const res = await apiClient.post(`/departments/${deptId}/members`, { userId, isPrimary });
+    return res.data.data as DepartmentItem;
+  },
+  removeMember: async (deptId: number, userId: number) => {
+    const res = await apiClient.delete(`/departments/${deptId}/members/${userId}`);
+    return res.data.data as DepartmentItem;
+  },
+};
+
+export const tasksApi = {
+  list: async (params?: Record<string, unknown>) => {
+    const res = await apiClient.get('/tasks', { params });
+    return { items: res.data.data as TaskItem[], pagination: res.data.pagination as PaginationMeta };
+  },
+  getById: async (id: number) => {
+    const res = await apiClient.get(`/tasks/${id}`);
+    return res.data.data as TaskItem;
+  },
+  create: async (payload: Record<string, unknown>) => {
+    const res = await apiClient.post('/tasks', payload);
+    return res.data.data as TaskItem;
+  },
+  update: async (id: number, payload: Record<string, unknown>) => {
+    const res = await apiClient.patch(`/tasks/${id}`, payload);
+    return res.data.data as TaskItem;
+  },
+  accept: async (id: number) => {
+    const res = await apiClient.post(`/tasks/${id}/accept`);
+    return res.data.data as TaskItem;
+  },
+  updateProgress: async (id: number, payload: { progressPercent: number; status?: 'IN_PROGRESS' | 'WAITING'; note?: string; version?: number }) => {
+    const res = await apiClient.patch(`/tasks/${id}/progress`, payload);
+    return res.data.data as TaskItem;
+  },
+  submit: async (id: number, payload: { submissionNote: string; version?: number }) => {
+    const res = await apiClient.post(`/tasks/${id}/submit`, payload);
+    return res.data.data as TaskItem;
+  },
+  approve: async (id: number, comment?: string) => {
+    const res = await apiClient.post(`/tasks/${id}/approve`, { comment });
+    return res.data.data as TaskItem;
+  },
+  requestRevision: async (id: number, comment: string) => {
+    const res = await apiClient.post(`/tasks/${id}/request-revision`, { comment });
+    return res.data.data as TaskItem;
+  },
+  cancel: async (id: number, reason: string) => {
+    const res = await apiClient.post(`/tasks/${id}/cancel`, { reason });
+    return res.data.data as TaskItem;
+  },
+  calendar: async (params?: { fromDate?: string; toDate?: string }) => {
+    const res = await apiClient.get('/tasks/calendar', { params });
+    return res.data.data as TaskItem[];
+  },
+  kanban: async (departmentId?: number) => {
+    const res = await apiClient.get('/tasks/kanban', { params: departmentId ? { departmentId } : undefined });
+    return res.data.data as Record<TaskStatus, TaskItem[]>;
+  },
+};
+
+export const subtasksApi = {
+  listByTask: async (taskId: number) => {
+    const res = await apiClient.get(`/tasks/${taskId}/subtasks`);
+    return res.data.data as SubtaskItem[];
+  },
+  create: async (taskId: number, payload: Record<string, unknown>) => {
+    const res = await apiClient.post(`/tasks/${taskId}/subtasks`, payload);
+    return res.data.data as SubtaskItem;
+  },
+  accept: async (id: number) => {
+    const res = await apiClient.post(`/subtasks/${id}/accept`);
+    return res.data.data as SubtaskItem;
+  },
+  updateProgress: async (id: number, payload: { progressPercent: number; status?: 'IN_PROGRESS' | 'WAITING'; note?: string }) => {
+    const res = await apiClient.patch(`/subtasks/${id}/progress`, payload);
+    return res.data.data as SubtaskItem;
+  },
+  submit: async (id: number, submissionNote: string) => {
+    const res = await apiClient.post(`/subtasks/${id}/submit`, { submissionNote });
+    return res.data.data as SubtaskItem;
+  },
+  approve: async (id: number, comment?: string) => {
+    const res = await apiClient.post(`/subtasks/${id}/approve`, { comment });
+    return res.data.data as SubtaskItem;
+  },
+  requestRevision: async (id: number, comment: string) => {
+    const res = await apiClient.post(`/subtasks/${id}/request-revision`, { comment });
+    return res.data.data as SubtaskItem;
+  },
+};
+
+export const commentsApi = {
+  listByTask: async (taskId: number) => {
+    const res = await apiClient.get(`/tasks/${taskId}/comments`);
+    return res.data.data as TaskCommentItem[];
+  },
+  create: async (taskId: number, payload: { content: string; parentCommentId?: number | null; subtaskId?: number | null; mentionedUserIds?: number[] }) => {
+    const res = await apiClient.post(`/tasks/${taskId}/comments`, payload);
+    return res.data.data as TaskCommentItem;
+  },
+  remove: async (id: number) => {
+    await apiClient.delete(`/comments/${id}`);
+  },
+};
+
+export const approvalsApi = {
+  list: async (params?: { status?: string; scope?: string }) => {
+    const res = await apiClient.get('/approvals', { params });
+    return res.data.data as TaskApprovalItem[];
+  },
+  requestTaskExtension: async (taskId: number, payload: { requestedDeadline: string; reason: string }) => {
+    const res = await apiClient.post(`/tasks/${taskId}/deadline-extensions`, payload);
+    return res.data.data;
+  },
+  requestSubtaskExtension: async (subtaskId: number, payload: { requestedDeadline: string; reason: string }) => {
+    const res = await apiClient.post(`/subtasks/${subtaskId}/deadline-extensions`, payload);
+    return res.data.data;
+  },
+  approve: async (id: number, reviewerComment?: string) => {
+    const res = await apiClient.post(`/approvals/${id}/approve`, { reviewerComment });
+    return res.data.data;
+  },
+  reject: async (id: number, reviewerComment: string) => {
+    const res = await apiClient.post(`/approvals/${id}/reject`, { reviewerComment });
+    return res.data.data;
+  },
+};
+
+export const deadlinesApi = {
+  dashboard: async () => {
+    const res = await apiClient.get('/deadlines/dashboard');
+    return res.data.data as DeadlinesDashboard;
+  },
+  listHolidays: async () => {
+    const res = await apiClient.get('/settings/holidays');
+    return res.data.data as HolidayItem[];
+  },
+  createHoliday: async (payload: { holidayDate: string; name: string; isRecurring: boolean }) => {
+    const res = await apiClient.post('/settings/holidays', payload);
+    return res.data.data as HolidayItem;
+  },
+  deleteHoliday: async (id: number) => {
+    await apiClient.delete(`/settings/holidays/${id}`);
+  },
+};
+
+export const notificationsApi = {
+  list: async (params?: { page?: number; limit?: number; unreadOnly?: boolean }) => {
+    const res = await apiClient.get('/notifications', { params });
+    return {
+      items: res.data.data as NotificationItem[],
+      unreadCount: res.data.unreadCount as number,
+      pagination: res.data.pagination as PaginationMeta,
+    };
+  },
+  markRead: async (id: number) => {
+    await apiClient.patch(`/notifications/${id}/read`);
+  },
+  markAllRead: async () => {
+    await apiClient.patch('/notifications/read-all');
+  },
+};
+
+export const reportsApi = {
+  dashboard: async () => {
+    const res = await apiClient.get('/reports/dashboard');
+    return res.data.data as DashboardReport;
+  },
+  performance: async (params?: Record<string, unknown>) => {
+    const res = await apiClient.get('/reports/performance', { params });
+    return res.data.data as PerformanceReport;
+  },
+};
+
+export const settingsApi = {
+  list: async () => {
+    const res = await apiClient.get('/settings');
+    return res.data.data as SystemSettingItem[];
+  },
+  upsert: async (payload: { settingKey: string; settingValue: unknown; category: string; description?: string }) => {
+    const res = await apiClient.put('/settings', payload);
+    return res.data.data as SystemSettingItem;
+  },
+};
+
+export const auditApi = {
+  list: async (params?: Record<string, unknown>) => {
+    const res = await apiClient.get('/audit-logs', { params });
+    return { items: res.data.data as AuditLogItem[], pagination: res.data.pagination as PaginationMeta };
+  },
+};

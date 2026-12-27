@@ -1,0 +1,337 @@
+export type RoleCode = 'SUPER_ADMIN' | 'DIRECTOR' | 'DEPARTMENT_LEAD' | 'EMPLOYEE';
+export type UserStatus = 'ACTIVE' | 'INACTIVE' | 'LOCKED';
+export type AssignmentType = 'DIRECT' | 'DEPARTMENT';
+export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+export type TaskStatus =
+  | 'NEW'
+  | 'PENDING_ACCEPTANCE'
+  | 'ACCEPTED'
+  | 'IN_PROGRESS'
+  | 'WAITING'
+  | 'SUBMITTED'
+  | 'REVISION_REQUIRED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type ApprovalType = 'COMPLETION' | 'DEADLINE_EXTENSION' | 'SUBTASK_DEADLINE_EXCEPTION';
+
+export interface UserMini {
+  id: number;
+  employeeCode?: string;
+  fullName: string;
+  email?: string;
+  avatarUrl?: string | null;
+}
+
+export interface DepartmentMini {
+  id: number;
+  code: string;
+  name: string;
+  isPrimary?: boolean;
+  leadUser?: UserMini | null;
+}
+
+export interface AuthUserProfile {
+  id: number;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  avatarUrl: string | null;
+  status: UserStatus;
+  roles: RoleCode[];
+  permissions: string[];
+  departments: DepartmentMini[];
+  ledDepartments: DepartmentMini[];
+}
+
+export interface EmployeeItem {
+  id: number;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  avatarUrl: string | null;
+  status: UserStatus;
+  lastLoginAt: string | null;
+  createdAt: string;
+  roles: RoleCode[];
+  departments: DepartmentMini[];
+  ledDepartments: DepartmentMini[];
+}
+
+export interface DepartmentItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string | null;
+  isActive: boolean;
+  parentDepartment: DepartmentMini | null;
+  leadUser: UserMini | null;
+  memberCount: number;
+  taskCount: number;
+  createdAt: string;
+  members?: Array<EmployeeItem & { isPrimary: boolean; joinedAt: string }>;
+}
+
+export interface SubtaskItem {
+  id: number;
+  parentTaskId: number;
+  subtaskCode: string;
+  title: string;
+  description: string | null;
+  assignedTo: number;
+  assignedBy: number;
+  reviewerId: number;
+  priority: TaskPriority;
+  startDate: string;
+  originalDeadline: string;
+  currentDeadline: string;
+  status: TaskStatus;
+  progressPercent: number;
+  submissionNote: string | null;
+  reviewComment: string | null;
+  version: number;
+  acceptedAt: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  isOverdue: boolean;
+  deadlineState: string;
+  isAtRisk: boolean;
+  assignee: UserMini;
+  reviewer: UserMini;
+  _count?: { files: number; comments?: number };
+}
+
+export interface TaskFileItem {
+  id: number;
+  taskId: number;
+  subtaskId: number | null;
+  fileName: string;
+  fileUrl: string;
+  fileSize: string;
+  mimeType: string;
+  fileCategory: string;
+  createdAt: string;
+  uploader: UserMini;
+}
+
+export interface TaskApprovalItem {
+  id: number;
+  taskId: number;
+  subtaskId: number | null;
+  approvalType: ApprovalType;
+  status: ApprovalStatus;
+  previousDeadline: string | null;
+  requestedDeadline: string | null;
+  reason: string | null;
+  reviewerComment: string | null;
+  escalatedParentApprovalId: number | null;
+  decidedAt: string | null;
+  createdAt: string;
+  requester: UserMini;
+  reviewer: UserMini;
+  task?: { id: number; taskCode: string; title: string; currentDeadline: string; status: TaskStatus };
+  subtask?: { id: number; subtaskCode: string; title: string; currentDeadline: string; status: TaskStatus } | null;
+}
+
+export interface TaskHistoryItem {
+  id: number;
+  taskId: number;
+  subtaskId: number | null;
+  actionType: string;
+  fieldName: string | null;
+  oldValue: unknown;
+  newValue: unknown;
+  note: string | null;
+  createdAt: string;
+  actor: UserMini | null;
+}
+
+export interface TaskCommentItem {
+  id: number;
+  taskId: number;
+  subtaskId: number | null;
+  parentCommentId: number | null;
+  content: string;
+  isEdited: boolean;
+  createdAt: string;
+  author: UserMini;
+  attachments?: TaskFileItem[];
+  replies?: TaskCommentItem[];
+}
+
+export interface TaskItem {
+  id: number;
+  taskCode: string;
+  title: string;
+  description: string | null;
+  assignmentType: AssignmentType;
+  createdBy: number;
+  assignedDepartmentId: number | null;
+  mainAssigneeId: number;
+  priority: TaskPriority;
+  startDate: string;
+  originalDeadline: string;
+  currentDeadline: string;
+  status: TaskStatus;
+  progressPercent: number;
+  submissionNote: string | null;
+  version: number;
+  acceptedAt: string | null;
+  submittedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  isOverdue: boolean;
+  deadlineState: string;
+  isAtRisk: boolean;
+  creator: UserMini;
+  mainAssignee: UserMini;
+  assignedDepartment: DepartmentMini | null;
+  assignees: Array<{ id: number; userId: number; assigneeRole: string; user: UserMini }>;
+  _count?: { subtasks: number; files: number; comments: number };
+  subtasks?: SubtaskItem[];
+  files?: TaskFileItem[];
+  approvals?: TaskApprovalItem[];
+  history?: TaskHistoryItem[];
+}
+
+export interface NotificationItem {
+  id: number;
+  userId: number;
+  taskId: number | null;
+  subtaskId: number | null;
+  type: string;
+  title: string;
+  body: string;
+  linkUrl: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface DashboardReport {
+  roleView: 'DIRECTOR' | 'DEPARTMENT_LEAD' | 'EMPLOYEE';
+  kpis: {
+    totalTasks: number;
+    newTasks: number;
+    inProgressTasks: number;
+    completedTasks: number;
+    overdueTasks: number;
+    awaitingApproval: number;
+    revisionRequired: number;
+    dueToday: number;
+    dueSoon: number;
+    atRiskTasks: number;
+    pendingExtensionApprovals: number;
+  };
+  departmentPerformance: Array<{
+    departmentId: number;
+    code: string;
+    name: string;
+    total: number;
+    completed: number;
+    overdue: number;
+    completionRate: number;
+    avgProgress: number;
+  }>;
+  leadSummary: {
+    totalSubtasks: number;
+    completedSubtasks: number;
+    overdueSubtasks: number;
+    pendingSubtaskSubmissions: number;
+    employeesWithOverdueSubtasks: Array<{ userId: number; fullName: string; overdueCount: number }>;
+  } | null;
+}
+
+export interface PerformanceReport {
+  summary: {
+    totalTasks: number;
+    completedTasks: number;
+    onTimeCompletionRate: number;
+    overdueCompletionRate: number;
+    avgCompletionHours: number;
+    totalExtensions: number;
+    approvedExtensions: number;
+    externalDependencyWaitingCount: number;
+  };
+  byEmployee: Array<{
+    userId: number;
+    employeeCode: string;
+    fullName: string;
+    total: number;
+    completed: number;
+    onTime: number;
+    overdue: number;
+    extensions: number;
+  }>;
+  byDepartment: Array<{
+    departmentId: number;
+    code: string;
+    name: string;
+    total: number;
+    completed: number;
+    onTime: number;
+    overdue: number;
+    extensions: number;
+  }>;
+}
+
+export interface DeadlinesDashboard {
+  summary: {
+    dueToday: number;
+    dueWithin24h: number;
+    dueWithin3Days: number;
+    overdue: number;
+    awaitingAcceptance: number;
+    awaitingApproval: number;
+    atRisk: number;
+  };
+  dueToday: TaskItem[];
+  dueWithin24h: TaskItem[];
+  dueWithin3Days: TaskItem[];
+  overdue: TaskItem[];
+  awaitingAcceptance: TaskItem[];
+  awaitingApproval: TaskItem[];
+  atRisk: TaskItem[];
+}
+
+export interface HolidayItem {
+  id: number;
+  holidayDate: string;
+  name: string;
+  isRecurring: boolean;
+}
+
+export interface SystemSettingItem {
+  id: number;
+  settingKey: string;
+  settingValue: Record<string, unknown>;
+  category: string;
+  description: string | null;
+  updatedAt: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorId: number | null;
+  action: string;
+  resourceType: string;
+  resourceId: string | null;
+  ipAddress: string | null;
+  requestId: string | null;
+  metadataJson: Record<string, unknown> | null;
+  createdAt: string;
+  actor: UserMini | null;
+}

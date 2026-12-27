@@ -4,9 +4,22 @@ Hệ thống Quản lý Giao việc Doanh nghiệp cho Công ty SAFCO: giao vi�
 
 ## Trạng thái dự án
 
-- **Giai đoạn hiện tại:** Hoàn tất **Lần 1** (Kiến trúc & ERD) và **Lần 2** (Database MySQL + Prisma & Core Backend API)
+- **Giai đoạn hiện tại:** Hoàn tất **Lần 1** (Kiến trúc & ERD), **Lần 2** (Database & Core Backend), và **Lần 3** (Giao diện Frontend React + TypeScript + Tailwind — đủ 18 trang)
 - **Thư mục mã nguồn:** `D:\projects\safco_giao_viec`
 - **Repository GitHub:** https://github.com/huythanh666/safco_task_management.git
+
+## Hướng dẫn chạy Frontend & Backend (Lần 3)
+
+```powershell
+# Terminal 1 — Backend API (http://localhost:4000)
+docker compose up -d
+cd D:\projects\safco_giao_viec\backend
+npm run dev
+
+# Terminal 2 — Frontend React SPA (http://localhost:5173)
+cd D:\projects\safco_giao_viec\frontend
+npm run dev
+```
 
 ## Hướng dẫn chạy Backend (Lần 2)
 

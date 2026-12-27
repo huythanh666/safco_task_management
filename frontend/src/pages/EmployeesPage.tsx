@@ -1,0 +1,252 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Search, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { departmentsApi, usersApi } from '../api/endpoints';
+import { RoleBadge } from '../components/ui/Badges';
+import { ConfirmDialog, EmptyState, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
+import { useAuth } from '../context/AuthContext';
+import { EmployeeItem, RoleCode } from '../types';
+import { extractApiError, formatVnDateTime } from '../utils/format';
+
+export function EmployeesPage() {
+  const { hasAnyRole } = useAuth();
+  const isAdmin = hasAnyRole(['SUPER_ADMIN']);
+  const qc = useQueryClient();
+
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<EmployeeItem | null>(null);
+  const [formErr, setFormErr] = useState<string | null>(null);
+
+  const [employeeCode, setEmployeeCode] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('Safco@2026');
+  const [role, setRole] = useState<RoleCode>('EMPLOYEE');
+  const [departmentId, setDepartmentId] = useState('');
+
+  const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: departmentsApi.list });
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['users', { search, roleFilter }],
+    queryFn: () =>
+      usersApi.list({
+        page: 1,
+        limit: 50,
+        search: search || undefined,
+        role: roleFilter || undefined,
+      }),
+  });
+
+  const createMut = useMutation({
+    mutationFn: () =>
+      usersApi.create({
+        employeeCode,
+        fullName,
+        email,
+        phone: phone || null,
+        password,
+        roles: [role],
+        departmentIds: departmentId ? [Number(departmentId)] : [],
+        primaryDepartmentId: departmentId ? Number(departmentId) : null,
+      }),
+    onSuccess: () => {
+      setShowCreate(false);
+      setEmployeeCode('');
+      setFullName('');
+      setEmail('');
+      setPhone('');
+      setFormErr(null);
+      qc.invalidateQueries({ queryKey: ['users'] });
+    },
+    onError: (e) => setFormErr(extractApiError(e)),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: number) => usersApi.remove(id),
+    onSuccess: () => {
+      setDeleteTarget(null);
+      qc.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Quản lý Nhân sự</h1>
+          <p className="text-sm text-slate-500">Danh bạ nhân viên, vai trò phân quyền và phòng ban công tác</p>
+        </div>
+        {isAdmin && (
+          <button
+            onClick={() => {
+              setFormErr(null);
+              setShowCreate(true);
+            }}
+            className="btn-primary"
+          >
+            <Plus className="h-4 w-4" />
+            Thêm nhân viên
+          </button>
+        )}
+      </div>
+
+      <div className="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm theo mã NV, họ tên, email..."
+            className="input-field pl-9"
+          />
+        </div>
+        <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="input-field">
+          <option value="">Tất cả vai trò</option>
+          <option value="SUPER_ADMIN">Quản trị hệ thống</option>
+          <option value="DIRECTOR">Ban Giám Đốc</option>
+          <option value="DEPARTMENT_LEAD">Trưởng phòng</option>
+          <option value="EMPLOYEE">Nhân viên</option>
+        </select>
+      </div>
+
+      {isLoading ? (
+        <LoadingState />
+      ) : error ? (
+        <ErrorAlert message={extractApiError(error)} />
+      ) : !data?.items.length ? (
+        <EmptyState title="Không tìm thấy nhân viên nào" />
+      ) : (
+        <div className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Mã NV / Họ tên</th>
+                  <th className="px-4 py-3">Liên hệ</th>
+                  <th className="px-4 py-3">Vai trò</th>
+                  <th className="px-4 py-3">Phòng ban</th>
+                  <th className="px-4 py-3">Đăng nhập gần nhất</th>
+                  {isAdmin && <th className="px-4 py-3 text-right">Thao tác</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {data.items.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900">{emp.fullName}</div>
+                      <div className="font-mono text-xs text-slate-500">{emp.employeeCode}</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      <div>{emp.email}</div>
+                      <div>{emp.phone ?? '—'}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {emp.roles.map((r) => (
+                          <RoleBadge key={r} role={r} />
+                        ))}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      {emp.departments.map((d) => d.name).join(', ') || '—'}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+                      {formatVnDateTime(emp.lastLoginAt)}
+                    </td>
+                    {isAdmin && (
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => setDeleteTarget(emp)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          title="Vô hiệu hóa tài khoản"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <Modal open={showCreate} title="Thêm tài khoản nhân viên mới" onClose={() => setShowCreate(false)}>
+        <div className="space-y-4">
+          {formErr && <ErrorAlert message={formErr} />}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label-field">Mã nhân viên *</label>
+              <input value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="SAF-0010" className="input-field" />
+            </div>
+            <div>
+              <label className="label-field">Số điện thoại</label>
+              <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0901..." className="input-field" />
+            </div>
+          </div>
+          <div>
+            <label className="label-field">Họ và tên *</label>
+            <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="input-field" />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label-field">Email công ty *</label>
+              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" />
+            </div>
+            <div>
+              <label className="label-field">Mật khẩu khởi tạo *</label>
+              <input type="text" value={password} onChange={(e) => setPassword(e.target.value)} className="input-field" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label-field">Vai trò *</label>
+              <select value={role} onChange={(e) => setRole(e.target.value as RoleCode)} className="input-field">
+                <option value="EMPLOYEE">Nhân viên</option>
+                <option value="DEPARTMENT_LEAD">Trưởng phòng</option>
+                <option value="DIRECTOR">Ban Giám Đốc</option>
+                <option value="SUPER_ADMIN">Quản trị hệ thống</option>
+              </select>
+            </div>
+            <div>
+              <label className="label-field">Phòng ban chính</label>
+              <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="input-field">
+                <option value="">-- Chọn phòng ban --</option>
+                {departments?.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowCreate(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              onClick={() => createMut.mutate()}
+              disabled={createMut.isPending || !employeeCode || !fullName || !email}
+              className="btn-primary"
+            >
+              Tạo tài khoản
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Xác nhận vô hiệu hóa tài khoản"
+        message={`Bạn chắc chắn muốn khóa và vô hiệu hóa tài khoản ${deleteTarget?.fullName} (${deleteTarget?.employeeCode})?`}
+        confirmLabel="Vô hiệu hóa"
+        isPending={deleteMut.isPending}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMut.mutate(deleteTarget.id)}
+      />
+    </div>
+  );
+}

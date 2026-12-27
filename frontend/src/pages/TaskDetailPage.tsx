@@ -1,0 +1,759 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  CalendarClock,
+  CheckCircle,
+  Edit3,
+  GitBranch,
+  History,
+  MessageSquare,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  Send,
+  XCircle,
+} from 'lucide-react';
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { approvalsApi, commentsApi, departmentsApi, subtasksApi, tasksApi } from '../api/endpoints';
+import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
+import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
+import { useAuth } from '../context/AuthContext';
+import { SubtaskItem, TaskPriority } from '../types';
+import {
+  APPROVAL_STATUS_LABELS,
+  extractApiError,
+  formatVnDateTime,
+  fromVnDateTimeInputToIso,
+  toLocalDateTimeInputValue,
+} from '../utils/format';
+
+export function TaskDetailPage() {
+  const { id } = useParams();
+  const taskId = Number(id);
+  const { user, hasAnyRole } = useAuth();
+  const qc = useQueryClient();
+
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [progressVal, setProgressVal] = useState<number>(0);
+  const [progressStatus, setProgressStatus] = useState<'IN_PROGRESS' | 'WAITING'>('IN_PROGRESS');
+  const [progressNote, setProgressNote] = useState('');
+  const [showProgressModal, setShowProgressModal] = useState(false);
+
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [submissionNote, setSubmissionNote] = useState('');
+
+  const [showRevisionModal, setShowRevisionModal] = useState(false);
+  const [revisionComment, setRevisionComment] = useState('');
+
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const [showExtModal, setShowExtModal] = useState(false);
+  const [extDeadline, setExtDeadline] = useState('');
+  const [extReason, setExtReason] = useState('');
+
+  const [showSubtaskModal, setShowSubtaskModal] = useState(false);
+  const [subTitle, setSubTitle] = useState('');
+  const [subDesc, setSubDesc] = useState('');
+  const [subAssigneeId, setSubAssigneeId] = useState('');
+  const [subPriority, setSubPriority] = useState<TaskPriority>('MEDIUM');
+  const [subDeadline, setSubDeadline] = useState('');
+
+  const [commentText, setCommentText] = useState('');
+
+  const { data: task, isLoading, error } = useQuery({
+    queryKey: ['tasks', taskId],
+    queryFn: () => tasksApi.getById(taskId),
+    enabled: !!taskId,
+  });
+
+  const { data: comments } = useQuery({
+    queryKey: ['tasks', taskId, 'comments'],
+    queryFn: () => commentsApi.listByTask(taskId),
+    enabled: !!taskId,
+  });
+
+  const { data: deptDetail } = useQuery({
+    queryKey: ['departments', task?.assignedDepartmentId],
+    queryFn: () => departmentsApi.getById(task!.assignedDepartmentId!),
+    enabled: !!task?.assignedDepartmentId,
+  });
+
+  const refreshAll = () => {
+    qc.invalidateQueries({ queryKey: ['tasks', taskId] });
+    qc.invalidateQueries({ queryKey: ['tasks', taskId, 'comments'] });
+    qc.invalidateQueries({ queryKey: ['tasks'] });
+    qc.invalidateQueries({ queryKey: ['reports'] });
+    qc.invalidateQueries({ queryKey: ['deadlines'] });
+  };
+
+  const acceptMut = useMutation({
+    mutationFn: () => tasksApi.accept(taskId),
+    onSuccess: refreshAll,
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const progressMut = useMutation({
+    mutationFn: () =>
+      tasksApi.updateProgress(taskId, {
+        progressPercent: progressVal,
+        status: progressStatus,
+        note: progressNote || undefined,
+        version: task?.version,
+      }),
+    onSuccess: () => {
+      setShowProgressModal(false);
+      setProgressNote('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const submitMut = useMutation({
+    mutationFn: () => tasksApi.submit(taskId, { submissionNote, version: task?.version }),
+    onSuccess: () => {
+      setShowSubmitModal(false);
+      setSubmissionNote('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const approveMut = useMutation({
+    mutationFn: () => tasksApi.approve(taskId, 'Đã nghiệm thu hoàn thành'),
+    onSuccess: refreshAll,
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const revisionMut = useMutation({
+    mutationFn: () => tasksApi.requestRevision(taskId, revisionComment),
+    onSuccess: () => {
+      setShowRevisionModal(false);
+      setRevisionComment('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const cancelMut = useMutation({
+    mutationFn: () => tasksApi.cancel(taskId, cancelReason || 'Hủy theo yêu cầu quản lý'),
+    onSuccess: () => {
+      setShowCancelModal(false);
+      setCancelReason('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const extMut = useMutation({
+    mutationFn: () =>
+      approvalsApi.requestTaskExtension(taskId, {
+        requestedDeadline: fromVnDateTimeInputToIso(extDeadline),
+        reason: extReason,
+      }),
+    onSuccess: () => {
+      setShowExtModal(false);
+      setExtReason('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const createSubMut = useMutation({
+    mutationFn: () =>
+      subtasksApi.create(taskId, {
+        title: subTitle,
+        description: subDesc || null,
+        assignedTo: Number(subAssigneeId),
+        priority: subPriority,
+        deadline: fromVnDateTimeInputToIso(subDeadline),
+      }),
+    onSuccess: () => {
+      setShowSubtaskModal(false);
+      setSubTitle('');
+      setSubDesc('');
+      setSubAssigneeId('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const commentMut = useMutation({
+    mutationFn: () => commentsApi.create(taskId, { content: commentText }),
+    onSuccess: () => {
+      setCommentText('');
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const subtaskActionMut = useMutation({
+    mutationFn: async (args: { type: 'accept' | 'submit' | 'approve' | 'revise'; subtask: SubtaskItem }) => {
+      if (args.type === 'accept') return subtasksApi.accept(args.subtask.id);
+      if (args.type === 'submit') return subtasksApi.submit(args.subtask.id, 'Đã hoàn thành công việc con');
+      if (args.type === 'approve') return subtasksApi.approve(args.subtask.id, 'Đạt yêu cầu');
+      return subtasksApi.requestRevision(args.subtask.id, 'Cần bổ sung chi tiết và nộp lại');
+    },
+    onSuccess: refreshAll,
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  if (isLoading) return <LoadingState />;
+  if (error || !task) return <ErrorAlert message={extractApiError(error)} />;
+
+  const isExec = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR']);
+  const isLedDept =
+    !!task.assignedDepartmentId &&
+    (user?.ledDepartments.some((d) => d.id === task.assignedDepartmentId) ?? false);
+  const isAssignee = task.mainAssigneeId === user?.id || task.assignees.some((a) => a.userId === user?.id);
+  const isActive = task.status !== 'COMPLETED' && task.status !== 'CANCELLED';
+  const canWork = isActive && (isAssignee || isLedDept || isExec);
+  const canCreateSubtask = isActive && (isLedDept || isExec || task.mainAssigneeId === user?.id);
+  const canApproveTask = task.status === 'SUBMITTED' && (isExec || task.createdBy === user?.id);
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Action Bar */}
+      <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to="/tasks" className="btn-secondary px-2.5 py-1 text-xs">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Danh sách
+            </Link>
+            <span className="font-mono text-xs font-semibold text-slate-500">{task.taskCode}</span>
+            <StatusBadge status={task.status} />
+            <PriorityBadge priority={task.priority} />
+            <OverdueBadge isOverdue={task.isOverdue} isAtRisk={task.isAtRisk} />
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900">{task.title}</h1>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {canWork && (task.status === 'PENDING_ACCEPTANCE' || task.status === 'NEW') && (
+            <button onClick={() => acceptMut.mutate()} disabled={acceptMut.isPending} className="btn-primary">
+              <CheckCircle className="h-4 w-4" />
+              Tiếp nhận việc
+            </button>
+          )}
+          {canWork && task.status !== 'SUBMITTED' && (
+            <>
+              <button
+                onClick={() => {
+                  setProgressVal(task.progressPercent);
+                  setShowProgressModal(true);
+                }}
+                className="btn-secondary"
+              >
+                Cập nhật tiến độ
+              </button>
+              <button onClick={() => setShowSubmitModal(true)} className="btn-success">
+                <Send className="h-4 w-4" />
+                Nộp kết quả
+              </button>
+              <button
+                onClick={() => {
+                  setExtDeadline(
+                    toLocalDateTimeInputValue(new Date(new Date(task.currentDeadline).getTime() + 48 * 3600 * 1000))
+                  );
+                  setShowExtModal(true);
+                }}
+                className="btn-secondary"
+              >
+                <CalendarClock className="h-4 w-4" />
+                Xin gia hạn
+              </button>
+            </>
+          )}
+          {canApproveTask && (
+            <>
+              <button onClick={() => approveMut.mutate()} disabled={approveMut.isPending} className="btn-success">
+                <CheckCircle className="h-4 w-4" />
+                Phê duyệt hoàn thành
+              </button>
+              <button onClick={() => setShowRevisionModal(true)} className="btn-secondary border-orange-300 text-orange-700">
+                <RotateCcw className="h-4 w-4" />
+                Yêu cầu sửa
+              </button>
+            </>
+          )}
+          {(isExec || task.createdBy === user?.id) && isActive && (
+            <>
+              <Link to={`/tasks/${task.id}/edit`} className="btn-secondary">
+                <Edit3 className="h-4 w-4" />
+                Sửa
+              </Link>
+              <button onClick={() => setShowCancelModal(true)} className="btn-danger">
+                <XCircle className="h-4 w-4" />
+                Hủy việc
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {actionError && <ErrorAlert message={actionError} />}
+
+      {/* Main 2-column grid */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        {/* Left 2 cols */}
+        <div className="space-y-6 xl:col-span-2">
+          {/* Description & Submission */}
+          <div className="card p-5 space-y-4">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Mô tả công việc</h2>
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
+              {task.description || 'Chưa có mô tả chi tiết.'}
+            </p>
+            {task.submissionNote && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3.5 text-sm">
+                <div className="font-semibold text-indigo-900">Nội dung báo cáo nộp kết quả:</div>
+                <p className="mt-1 whitespace-pre-wrap text-indigo-800">{task.submissionNote}</p>
+              </div>
+            )}
+          </div>
+
+          {/* Subtasks */}
+          <div className="card p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <GitBranch className="h-4 w-4 text-navy-700" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  Công việc con ({task.subtasks?.length ?? 0})
+                </h2>
+              </div>
+              {canCreateSubtask && (
+                <button
+                  onClick={() => {
+                    setSubDeadline(toLocalDateTimeInputValue(new Date(task.currentDeadline)));
+                    setShowSubtaskModal(true);
+                  }}
+                  className="btn-primary px-3 py-1.5 text-xs"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Chia công việc con
+                </button>
+              )}
+            </div>
+
+            {!task.subtasks?.length ? (
+              <p className="text-sm text-slate-500">Chưa có công việc con nào được tách từ công việc này.</p>
+            ) : (
+              <div className="space-y-3">
+                {task.subtasks.map((s) => (
+                  <div key={s.id} className="rounded-lg border border-slate-200 p-3.5">
+                    <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-slate-500">{s.subtaskCode}</span>
+                          <span className="font-semibold text-slate-900">{s.title}</span>
+                          <StatusBadge status={s.status} />
+                          <OverdueBadge isOverdue={s.isOverdue} isAtRisk={s.isAtRisk} />
+                        </div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          Thực hiện: <span className="font-medium text-slate-700">{s.assignee.fullName}</span> • Hạn:{' '}
+                          <span className="font-medium text-slate-700">{formatVnDateTime(s.currentDeadline)}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {s.assignedTo === user?.id && s.status === 'PENDING_ACCEPTANCE' && (
+                          <button
+                            onClick={() => subtaskActionMut.mutate({ type: 'accept', subtask: s })}
+                            className="btn-primary px-2.5 py-1 text-xs"
+                          >
+                            Tiếp nhận
+                          </button>
+                        )}
+                        {s.assignedTo === user?.id &&
+                          ['ACCEPTED', 'IN_PROGRESS', 'REVISION_REQUIRED', 'WAITING'].includes(s.status) && (
+                            <button
+                              onClick={() => subtaskActionMut.mutate({ type: 'submit', subtask: s })}
+                              className="btn-success px-2.5 py-1 text-xs"
+                            >
+                              Nộp kết quả
+                            </button>
+                          )}
+                        {(s.reviewerId === user?.id || isLedDept || isExec) && s.status === 'SUBMITTED' && (
+                          <>
+                            <button
+                              onClick={() => subtaskActionMut.mutate({ type: 'approve', subtask: s })}
+                              className="btn-success px-2.5 py-1 text-xs"
+                            >
+                              Duyệt
+                            </button>
+                            <button
+                              onClick={() => subtaskActionMut.mutate({ type: 'revise', subtask: s })}
+                              className="btn-secondary px-2.5 py-1 text-xs text-orange-700"
+                            >
+                              Yêu cầu sửa
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-2.5">
+                      <ProgressBar value={s.progressPercent} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Attachments */}
+          <div className="card p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Paperclip className="h-4 w-4 text-navy-700" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  Tệp đính kèm ({task.files?.length ?? 0})
+                </h2>
+              </div>
+              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                Upload/Download bảo mật sẽ mở khóa ở Lần 4
+              </span>
+            </div>
+            {!task.files?.length ? (
+              <p className="text-sm text-slate-500">Chưa có tệp đính kèm.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 text-sm">
+                {task.files.map((f) => (
+                  <li key={f.id} className="flex items-center justify-between py-2">
+                    <div>
+                      <div className="font-medium text-slate-800">{f.fileName}</div>
+                      <div className="text-xs text-slate-500">
+                        {f.fileCategory} • {f.uploader.fullName} • {formatVnDateTime(f.createdAt)}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Comments */}
+          <div className="card p-5 space-y-4">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-navy-700" />
+              <h2 className="text-base font-semibold text-slate-900">Trao đổi & Bình luận ({comments?.length ?? 0})</h2>
+            </div>
+            <div className="space-y-3">
+              {comments?.map((c) => (
+                <div key={c.id} className="rounded-lg bg-slate-50 p-3.5 text-sm">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-semibold text-slate-800">{c.author.fullName}</span>
+                    <span>{formatVnDateTime(c.createdAt)}</span>
+                  </div>
+                  <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.content}</p>
+                </div>
+              ))}
+              {!comments?.length && <p className="text-sm text-slate-500">Chưa có bình luận nào.</p>}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (commentText.trim()) commentMut.mutate();
+              }}
+              className="flex gap-2"
+            >
+              <input
+                value={commentText}
+                onChange={(e) => setCommentText(e.target.value)}
+                placeholder="Nhập nội dung trao đổi..."
+                className="input-field flex-1"
+              />
+              <button type="submit" disabled={commentMut.isPending || !commentText.trim()} className="btn-primary">
+                Gửi
+              </button>
+            </form>
+          </div>
+        </div>
+
+        {/* Right sidebar metadata */}
+        <div className="space-y-6">
+          <div className="card p-5 space-y-4 text-sm">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Thông tin điều phối</h2>
+            <div>
+              <div className="text-xs text-slate-500 mb-1">Tiến độ hoàn thành</div>
+              <ProgressBar value={task.progressPercent} />
+            </div>
+            <div className="grid grid-cols-2 gap-y-3 text-xs">
+              <span className="text-slate-500">Người giao việc:</span>
+              <span className="font-medium text-slate-900">{task.creator.fullName}</span>
+              <span className="text-slate-500">Phụ trách chính:</span>
+              <span className="font-medium text-slate-900">{task.mainAssignee.fullName}</span>
+              <span className="text-slate-500">Phòng ban:</span>
+              <span className="font-medium text-slate-900">{task.assignedDepartment?.name ?? 'Cá nhân'}</span>
+              <span className="text-slate-500">Bắt đầu:</span>
+              <span className="font-medium text-slate-900">{formatVnDateTime(task.startDate)}</span>
+              <span className="text-slate-500">Deadline gốc:</span>
+              <span className="font-medium text-slate-900">{formatVnDateTime(task.originalDeadline)}</span>
+              <span className="text-slate-500">Deadline hiện tại:</span>
+              <span className={`font-semibold ${task.isOverdue ? 'text-rose-600' : 'text-navy-900'}`}>
+                {formatVnDateTime(task.currentDeadline)}
+              </span>
+            </div>
+          </div>
+
+          {/* Extension History */}
+          <div className="card p-5 space-y-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+              Lịch sử gia hạn ({task.approvals?.length ?? 0})
+            </h2>
+            {!task.approvals?.length ? (
+              <p className="text-xs text-slate-500">Chưa có yêu cầu gia hạn nào.</p>
+            ) : (
+              <div className="space-y-2.5 text-xs">
+                {task.approvals.map((a) => (
+                  <div key={a.id} className="rounded-lg border border-slate-200 p-3">
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>{a.requester.fullName}</span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 ${
+                          a.status === 'APPROVED'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : a.status === 'REJECTED'
+                            ? 'bg-rose-50 text-rose-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {APPROVAL_STATUS_LABELS[a.status]}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-slate-600">
+                      Xin dời đến: <span className="font-medium">{formatVnDateTime(a.requestedDeadline)}</span>
+                    </div>
+                    {a.reason && <div className="mt-0.5 text-slate-500">Lý do: {a.reason}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Activity History */}
+          <div className="card p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <History className="h-4 w-4 text-navy-700" />
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Lịch sử hoạt động</h2>
+            </div>
+            <div className="max-h-80 space-y-3 overflow-y-auto pr-1 text-xs">
+              {task.history?.map((h) => (
+                <div key={h.id} className="border-l-2 border-navy-200 pl-3">
+                  <div className="font-semibold text-slate-800">{h.actor?.fullName ?? 'Hệ thống'}</div>
+                  <div className="text-slate-600">{h.note || h.actionType}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-400">{formatVnDateTime(h.createdAt)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Modals */}
+      <Modal open={showProgressModal} title="Cập nhật tiến độ công việc" onClose={() => setShowProgressModal(false)}>
+        <div className="space-y-4">
+          <div>
+            <label className="label-field">Tiến độ hoàn thành: {progressVal}%</label>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={progressVal}
+              onChange={(e) => setProgressVal(Number(e.target.value))}
+              className="w-full"
+            />
+          </div>
+          <div>
+            <label className="label-field">Trạng thái thực hiện</label>
+            <select
+              value={progressStatus}
+              onChange={(e) => setProgressStatus(e.target.value as 'IN_PROGRESS' | 'WAITING')}
+              className="input-field"
+            >
+              <option value="IN_PROGRESS">Đang thực hiện (IN_PROGRESS)</option>
+              <option value="WAITING">Đang chờ phụ thuộc bên ngoài (WAITING)</option>
+            </select>
+          </div>
+          <div>
+            <label className="label-field">Ghi chú tiến độ</label>
+            <textarea
+              rows={3}
+              value={progressNote}
+              onChange={(e) => setProgressNote(e.target.value)}
+              placeholder="Mô tả phần đã hoàn thành hoặc vướng mắc đang chờ..."
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowProgressModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button onClick={() => progressMut.mutate()} disabled={progressMut.isPending} className="btn-primary">
+              Lưu tiến độ
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={showSubmitModal} title="Nộp kết quả hoàn thành" onClose={() => setShowSubmitModal(false)}>
+        <div className="space-y-4">
+          <div>
+            <label className="label-field">Báo cáo kết quả thực hiện *</label>
+            <textarea
+              rows={4}
+              value={submissionNote}
+              onChange={(e) => setSubmissionNote(e.target.value)}
+              placeholder="Tóm tắt kết quả hoàn thành để người giao việc nghiệm thu..."
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowSubmitModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              onClick={() => submitMut.mutate()}
+              disabled={submitMut.isPending || submissionNote.trim().length < 2}
+              className="btn-success"
+            >
+              Xác nhận nộp kết quả
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={showRevisionModal} title="Yêu cầu chỉnh sửa / làm lại" onClose={() => setShowRevisionModal(false)}>
+        <div className="space-y-4">
+          <div>
+            <label className="label-field">Nội dung cần chỉnh sửa *</label>
+            <textarea
+              rows={4}
+              value={revisionComment}
+              onChange={(e) => setRevisionComment(e.target.value)}
+              placeholder="Nêu rõ điểm chưa đạt và yêu cầu bổ sung..."
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowRevisionModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              onClick={() => revisionMut.mutate()}
+              disabled={revisionMut.isPending || revisionComment.trim().length < 3}
+              className="btn-danger"
+            >
+              Gửi yêu cầu sửa
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={showExtModal} title="Gửi yêu cầu gia hạn Deadline" onClose={() => setShowExtModal(false)}>
+        <div className="space-y-4">
+          <div>
+            <label className="label-field">Hạn hoàn thành đề xuất mới (Giờ VN) *</label>
+            <input
+              type="datetime-local"
+              value={extDeadline}
+              onChange={(e) => setExtDeadline(e.target.value)}
+              className="input-field"
+            />
+          </div>
+          <div>
+            <label className="label-field">Lý do xin gia hạn *</label>
+            <textarea
+              rows={3}
+              value={extReason}
+              onChange={(e) => setExtReason(e.target.value)}
+              placeholder="Giải trình lý do cần gia hạn để Giám đốc phê duyệt..."
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowExtModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              onClick={() => extMut.mutate()}
+              disabled={extMut.isPending || extReason.trim().length < 5}
+              className="btn-primary"
+            >
+              Gửi yêu cầu duyệt
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={showSubtaskModal} title="Chia công việc con cho nhân viên" onClose={() => setShowSubtaskModal(false)}>
+        <div className="space-y-4">
+          <div>
+            <label className="label-field">Tiêu đề công việc con *</label>
+            <input value={subTitle} onChange={(e) => setSubTitle(e.target.value)} className="input-field" />
+          </div>
+          <div>
+            <label className="label-field">Mô tả</label>
+            <textarea rows={3} value={subDesc} onChange={(e) => setSubDesc(e.target.value)} className="input-field" />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label-field">Nhân viên thực hiện *</label>
+              <select value={subAssigneeId} onChange={(e) => setSubAssigneeId(e.target.value)} className="input-field">
+                <option value="">-- Chọn nhân viên --</option>
+                {deptDetail?.members?.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.employeeCode} — {m.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label-field">Độ ưu tiên</label>
+              <select value={subPriority} onChange={(e) => setSubPriority(e.target.value as TaskPriority)} className="input-field">
+                <option value="LOW">Thấp</option>
+                <option value="MEDIUM">Trung bình</option>
+                <option value="HIGH">Cao</option>
+                <option value="URGENT">Khẩn cấp</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="label-field">
+              Hạn hoàn thành (không vượt quá {formatVnDateTime(task.currentDeadline)}) *
+            </label>
+            <input
+              type="datetime-local"
+              value={subDeadline}
+              onChange={(e) => setSubDeadline(e.target.value)}
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => setShowSubtaskModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              onClick={() => createSubMut.mutate()}
+              disabled={createSubMut.isPending || !subTitle || !subAssigneeId || !subDeadline}
+              className="btn-primary"
+            >
+              Giao công việc con
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={showCancelModal}
+        title="Xác nhận hủy công việc"
+        message={`Bạn chắc chắn muốn hủy công việc ${task.taskCode} ("${task.title}")? Toàn bộ lịch nhắc tự động đang chờ sẽ bị hủy.`}
+        confirmLabel="Xác nhận hủy việc"
+        isPending={cancelMut.isPending}
+        onCancel={() => setShowCancelModal(false)}
+        onConfirm={() => cancelMut.mutate()}
+      />
+    </div>
+  );
+}
