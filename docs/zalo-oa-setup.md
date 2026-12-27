@@ -1,36 +1,45 @@
-# Hướng dẫn cấu hình & kích hoạt Zalo Official Account (OA)
+# Hướng dẫn Tích hợp Zalo Bot Platform (Không cần Zalo OA)
 
-Tài liệu này mô tả đầy đủ bộ thông tin xác thực cần chuẩn bị để chuyển kênh thông báo Zalo OA từ chế độ `MOCK` (phát triển/kiểm thử) sang chế độ `LIVE` (sản xuất) trên hệ thống **SAFCO Giao Việc**.
+Hệ thống **SAFCO Giao Việc** sử dụng trực tiếp **Zalo Bot Platform HTTP API** (`https://bot-api.zaloplatforms.com/bot<BOT_TOKEN>/<method>`) với tài khoản bot **Bot Safco Agent** (`@bot.wUeLkIyj`) — không yêu cầu đăng ký Zalo Official Account (OA) hay mua ZBS Template.
 
 ---
 
-## 1. Biến môi trường bắt buộc (`.env`)
+## 1. Thông tin Bot hiện tại
 
-| Biến môi trường | Ý nghĩa | Ghi chú bảo mật |
+- **Tên hiển thị:** `Bot Safco Agent`
+- **Bot ID:** `2654916797201548653`
+- **Account handle:** `bot.wUeLkIyj`
+- **Link mời vào nhóm / mở chat:** https://bot.zaloplatforms.com/groups/invite/bot.wUeLkIyj
+- **Bảo mật Token:** `ZALO_BOT_TOKEN` **chỉ được lưu trong `backend/.env` (đã gitignore)** và lưu mã hóa **AES-256-GCM** trong bảng `zalo_accounts` — tuyệt đối không commit vào mã nguồn Git.
+
+---
+
+## 2. Biến môi trường cấu hình (`backend/.env`)
+
+| Biến môi trường | Giá trị mẫu | Mô tả |
 |---|---|---|
-| `ZALO_PROVIDER_MODE` | `MOCK` hoặc `LIVE` | Mặc định `MOCK` ở dev/test |
-| `ZALO_APP_ID` | ID ứng dụng trên Zalo Developers | Công khai, dùng cho OAuth & Webhook MAC |
-| `ZALO_APP_SECRET` | Secret Key của ứng dụng Zalo | **Tuyệt đối không commit vào Git** |
-| `ZALO_OA_ID` | Official Account ID của Công ty SAFCO | Lưu trong bảng `zalo_accounts` |
-| `ZALO_WEBHOOK_SECRET` | OA Secret Key dùng xác thực `X-ZEvent-Signature` | Lưu dạng mã hóa AES-256-GCM trong DB |
-| `ZALO_REDIRECT_URI` | URL callback sau khi duyệt OAuth | VD: `https://giaoviec.safco.vn/api/v1/zalo/oauth/callback` |
-| `ENCRYPTION_KEY` | Khóa 64 ký tự hex mã hóa token trong DB | Dùng riêng cho môi trường production |
+| `ZALO_PROVIDER_MODE` | `LIVE` hoặc `MOCK` | `LIVE` gửi thật qua `bot-api.zaloplatforms.com`; `MOCK` dùng cho kiểm thử |
+| `ZALO_BOT_TOKEN` | `<bot_id>:<secret>` | Token lấy từ Zalo Bot Creator (`https://zalo.me/s/botcreator/`) |
+| `ZALO_BOT_WEBHOOK_SECRET` | Chuỗi 8–256 ký tự | Xác thực header `X-Bot-Api-Secret-Token` khi nhận Webhook |
+| `ZALO_BOT_INVITE_URL` | `https://bot.zaloplatforms.com/groups/invite/bot.wUeLkIyj` | Đường dẫn mời Bot vào nhóm / hướng dẫn nhân viên |
 
 ---
 
-## 2. Quy trình kết nối chính thức (LIVE)
+## 3. Cách liên kết nhân viên nhận thông báo tự động
 
-1. Đăng ký ứng dụng tại [developers.zalo.me](https://developers.zalo.me), liên kết với Zalo OA chính thức của SAFCO.
-2. Cấu hình **Webhook URL** trên Zalo Developers trỏ về `POST https://<domain>/api/v1/webhooks/zalo` và bật các sự kiện: `follow`, `unfollow`, `user_send_text`, `user_send_image`, `user_send_file`.
-3. Đăng nhập hệ thống SAFCO Giao Việc bằng tài khoản `SUPER_ADMIN` → vào trang **Tích hợp Zalo OA (`/zalo-settings`)**:
-   - Nhập `OA ID`, `App ID`, `Webhook Secret`, chọn chế độ `LIVE` và bấm **Lưu cấu hình**.
-   - Gọi `GET /api/v1/zalo/oauth/url` và mở link trên trình duyệt Quản trị viên OA để cấp quyền OAuth → hệ thống tự động nhận token và lưu dạng mã hóa AES-256-GCM.
-4. Liên kết **Zalo User ID (UID)** của từng nhân viên tại tab **Liên kết Nhân viên**.
-5. Khi nhân viên không tương tác OA quá **48 giờ**, hệ thống sẽ kiểm tra chính sách tương tác và ưu tiên gửi qua **ZBS Template** đã được Zalo phê duyệt; nếu chưa có ZBS Template sẽ ghi log `SKIPPED (OUTSIDE_48H_NO_ZBS_TEMPLATE)` và vẫn đảm bảo gửi thông báo In-app bình thường.
+### Cách 1 — Nhân viên tự liên kết (Khuyến nghị cho 400 nhân sự)
+1. Nhân viên mở chat với **Bot Safco Agent** (hoặc thêm Bot vào nhóm công việc qua link mời).
+2. Nhắn lệnh: `/link <Mã nhân viên>` (VD: `/link SAF-0005`) hoặc `/link <Email công ty>` (VD: `/link nhanvien1@safco.vn`).
+3. Hệ thống nhận sự kiện qua **Webhook** (production HTTPS) hoặc nút **Đồng bộ (`getUpdates`)** (local dev), tự lưu `chat_id` vào bảng `employee_zalo_accounts` và nhắn xác nhận ngay trên Zalo.
+4. Nhắn `/id` để Bot trả về `chat_id` của cá nhân hoặc của nhóm chat.
+
+### Cách 2 — Quản trị viên gán thủ công
+- Đăng nhập tài khoản `SUPER_ADMIN` → vào **Tích hợp Zalo Bot (`/zalo-settings`)** → tab **Liên kết Nhân viên** → nhập `chat_id` cho từng nhân sự.
 
 ---
 
-## 3. Nguyên tắc an toàn vận hành
+## 4. Triển khai Webhook trên Production
 
-- Hệ thống **không bao giờ** dùng tool tự động hóa Zalo cá nhân hay API không chính thức.
-- Lỗi từ Zalo API (mạng chập chờn, hết hạn token, người dùng bỏ quan tâm) **không bao giờ làm gián đoạn luồng giao việc chính**; toàn bộ trạng thái gửi được lưu vết đầy đủ trong `notification_logs` để tra cứu tại tab **Nhật ký gửi thông báo**.
+- Zalo Bot API yêu cầu URL Webhook phải là **HTTPS công khai** (không dùng `localhost`).
+- Lưu ý: `getUpdates` (polling) và `setWebhook` hoạt động loại trừ lẫn nhau.
+- Khi đã có domain HTTPS (VD `https://giaoviec.safco.vn`), vào `/zalo-settings` → mục **Đăng ký Webhook HTTPS** → nhập `https://giaoviec.safco.vn/api/v1/webhooks/zalo` và Secret Token → bấm **Đăng ký (`setWebhook`)**.

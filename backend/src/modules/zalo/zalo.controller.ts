@@ -22,28 +22,41 @@ export class ZaloController {
     }
   }
 
-  static async getOAuthUrl(_req: Request, res: Response, next: NextFunction) {
+  static async verifyBot(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await ZaloService.getOAuthUrl();
+      const data = await ZaloService.verifyBotConnection(req.user!.id);
       return sendSuccess(res, data);
     } catch (err) {
       next(err);
     }
   }
 
-  static async oauthCallback(req: Request, res: Response, next: NextFunction) {
+  static async setWebhook(req: Request, res: Response, next: NextFunction) {
     try {
-      const code = String(req.query.code || '');
-      const data = await ZaloService.handleOAuthCallback(code, req.user?.id);
+      const data = await ZaloService.registerWebhook(
+        req.body.url,
+        req.body.secretToken,
+        req.user!.id,
+        res.locals.requestId
+      );
       return sendSuccess(res, data);
     } catch (err) {
       next(err);
     }
   }
 
-  static async refreshToken(req: Request, res: Response, next: NextFunction) {
+  static async deleteWebhook(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await ZaloService.refreshToken(req.user!.id);
+      const data = await ZaloService.removeWebhook(req.user!.id);
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async pollUpdates(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await ZaloService.pollLatestUpdate();
       return sendSuccess(res, data);
     } catch (err) {
       next(err);
@@ -76,7 +89,7 @@ export class ZaloController {
   static async unlinkEmployee(req: Request, res: Response, next: NextFunction) {
     try {
       await ZaloService.unlinkEmployee(Number(req.params.userId), req.user!.id, res.locals.requestId);
-      return sendSuccess(res, { message: 'Đã hủy liên kết Zalo UID.' });
+      return sendSuccess(res, { message: 'Đã hủy liên kết Zalo chat_id.' });
     } catch (err) {
       next(err);
     }
@@ -84,11 +97,12 @@ export class ZaloController {
 
   static async testSend(req: Request, res: Response, next: NextFunction) {
     try {
-      const log = await ZaloService.dispatchForUser({
-        userId: req.body.userId,
-        text: req.body.message,
-        templateId: req.body.templateId,
-      });
+      const log = req.body.userId
+        ? await ZaloService.dispatchForUser({
+            userId: req.body.userId,
+            text: req.body.message,
+          })
+        : await ZaloService.sendDirectToChatId(req.body.chatId, req.body.message, req.user!.id);
       return sendSuccess(res, log);
     } catch (err) {
       next(err);
@@ -111,9 +125,8 @@ export class ZaloController {
 
   static async webhook(req: Request, res: Response, next: NextFunction) {
     try {
-      const rawBody = (req as Request & { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
-      const sig = req.header('x-zevent-signature') || req.header('x-zalo-signature');
-      const result = await ZaloService.handleWebhook(req.body ?? {}, rawBody, sig);
+      const secretHeader = req.header('x-bot-api-secret-token');
+      const result = await ZaloService.handleWebhook(req.body ?? {}, secretHeader);
       return sendSuccess(res, result);
     } catch (err) {
       next(err);

@@ -124,24 +124,33 @@ export const swaggerDocument = {
       get: { tags: ['Audit'], summary: 'Nhật ký kiểm toán bảo mật', responses: { '200': { description: 'OK' } } },
     },
     '/zalo/config': {
-      get: { tags: ['Zalo OA'], summary: 'Xem cấu hình Zalo OA hiện hành', responses: { '200': { description: 'OK' } } },
-      put: { tags: ['Zalo OA'], summary: 'Cập nhật cấu hình Zalo OA (mã hóa AES-256-GCM)', responses: { '200': { description: 'OK' } } },
+      get: { tags: ['Zalo Bot'], summary: 'Xem cấu hình Zalo Bot (Bot Safco Agent)', responses: { '200': { description: 'OK' } } },
+      put: { tags: ['Zalo Bot'], summary: 'Cập nhật Zalo Bot Token & chế độ MOCK/LIVE (mã hóa AES-256-GCM)', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/verify': {
+      post: { tags: ['Zalo Bot'], summary: 'Kiểm tra kết nối Zalo Bot qua API getMe', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/poll-updates': {
+      post: { tags: ['Zalo Bot'], summary: 'Kéo tin nhắn mới gửi tới Bot qua getUpdates (dùng cho local dev)', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/webhook/register': {
+      post: { tags: ['Zalo Bot'], summary: 'Đăng ký Webhook HTTPS với Zalo Bot (setWebhook)', responses: { '200': { description: 'OK' } } },
     },
     '/zalo/employees': {
-      get: { tags: ['Zalo OA'], summary: 'Danh sách nhân viên & trạng thái liên kết Zalo UID', responses: { '200': { description: 'OK' } } },
+      get: { tags: ['Zalo Bot'], summary: 'Danh sách nhân viên & trạng thái liên kết Zalo chat_id', responses: { '200': { description: 'OK' } } },
     },
     '/zalo/employees/{userId}/link': {
-      post: { tags: ['Zalo OA'], summary: 'Liên kết Zalo UID cho nhân viên', responses: { '200': { description: 'OK' } } },
-      delete: { tags: ['Zalo OA'], summary: 'Hủy liên kết Zalo UID', responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Zalo Bot'], summary: 'Liên kết Zalo chat_id cho nhân viên', responses: { '200': { description: 'OK' } } },
+      delete: { tags: ['Zalo Bot'], summary: 'Hủy liên kết Zalo chat_id', responses: { '200': { description: 'OK' } } },
     },
     '/zalo/test-send': {
-      post: { tags: ['Zalo OA'], summary: 'Gửi thử thông báo qua Zalo OA (Mock/Live)', responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Zalo Bot'], summary: 'Gửi thử tin nhắn qua Zalo Bot sendMessage', responses: { '200': { description: 'OK' } } },
     },
     '/zalo/logs': {
-      get: { tags: ['Zalo OA'], summary: 'Nhật ký gửi thông báo đa kênh', responses: { '200': { description: 'OK' } } },
+      get: { tags: ['Zalo Bot'], summary: 'Nhật ký gửi thông báo đa kênh', responses: { '200': { description: 'OK' } } },
     },
     '/webhooks/zalo': {
-      post: { tags: ['Zalo OA'], summary: 'Nhận sự kiện Webhook chính thức từ Zalo OA', security: [], responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Zalo Bot'], summary: 'Nhận sự kiện Webhook Zalo Bot (xác thực X-Bot-Api-Secret-Token, hỗ trợ /link)', security: [], responses: { '200': { description: 'OK' } } },
     },
   },
 };

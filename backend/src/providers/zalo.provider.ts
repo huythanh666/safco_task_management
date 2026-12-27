@@ -1,300 +1,276 @@
 import crypto from 'crypto';
 import { ZaloProviderMode } from '@prisma/client';
 
-export interface ZaloTextMessageRequest {
-  zaloUserId: string;
+const ZALO_BOT_API_BASE = 'https://bot-api.zaloplatforms.com';
+
+export interface ZaloBotInfo {
+  id: string;
+  accountName: string;
+  displayName: string;
+  accountType?: string;
+  canJoinGroups?: boolean;
+}
+
+export interface ZaloBotSendMessageRequest {
+  chatId: string;
   text: string;
-  accessToken?: string;
+  botToken?: string;
 }
 
-export interface ZaloZbsTemplateRequest {
-  zaloUserId: string;
-  templateId: string;
-  templateData: Record<string, string>;
-  accessToken?: string;
-}
-
-export interface ZaloDeliveryResult {
+export interface ZaloBotDeliveryResult {
   success: boolean;
-  providerName: 'ZALO_OA_MOCK' | 'ZALO_OA_LIVE';
+  providerName: 'ZALO_BOT_MOCK' | 'ZALO_BOT_LIVE';
   externalMessageId?: string;
   errorCode?: string;
   errorMessage?: string;
 }
 
-export interface ZaloOAuthTokenResult {
-  accessToken: string;
-  refreshToken: string;
-  expiresInSeconds: number;
+export interface ZaloBotUpdateEvent {
+  event_name?: string;
+  message?: {
+    message_id?: string;
+    date?: number;
+    message_type?: string;
+    text?: string;
+    from?: {
+      id?: string;
+      display_name?: string;
+      is_bot?: boolean;
+    };
+    chat?: {
+      id?: string;
+      chat_type?: string;
+    };
+  };
 }
 
-export interface IZaloNotificationProvider {
-  readonly providerName: 'ZALO_OA_MOCK' | 'ZALO_OA_LIVE';
-  sendTextMessage(req: ZaloTextMessageRequest): Promise<ZaloDeliveryResult>;
-  sendZbsTemplate(req: ZaloZbsTemplateRequest): Promise<ZaloDeliveryResult>;
-  refreshAccessToken(params: {
-    appId: string;
-    appSecret: string;
-    refreshToken: string;
-  }): Promise<ZaloOAuthTokenResult>;
-  exchangeOAuthCode(params: {
-    appId: string;
-    appSecret: string;
-    code: string;
-  }): Promise<ZaloOAuthTokenResult>;
+export interface IZaloBotProvider {
+  readonly providerName: 'ZALO_BOT_MOCK' | 'ZALO_BOT_LIVE';
+  getMe(botToken?: string): Promise<ZaloBotInfo>;
+  sendMessage(req: ZaloBotSendMessageRequest): Promise<ZaloBotDeliveryResult>;
+  getUpdates(botToken?: string, timeoutSeconds?: number): Promise<ZaloBotUpdateEvent | null>;
+  setWebhook(params: { botToken?: string; url: string; secretToken: string }): Promise<{ ok: boolean; description?: string }>;
+  deleteWebhook(botToken?: string): Promise<{ ok: boolean }>;
 }
 
 /**
- * Mock provider for development and automated testing.
- * Clearly identifies itself as ZALO_OA_MOCK and never pretends to be a live Zalo API call.
- * Use zaloUserId === 'SIMULATE_FAIL' to test resilience against Zalo API outages.
+ * Mock Zalo Bot provider for automated tests & offline development.
+ * Use chatId === 'SIMULATE_FAIL' to test resilience against Zalo API failures.
  */
-export class MockZaloProvider implements IZaloNotificationProvider {
-  public readonly providerName = 'ZALO_OA_MOCK' as const;
+export class MockZaloBotProvider implements IZaloBotProvider {
+  public readonly providerName = 'ZALO_BOT_MOCK' as const;
 
-  async sendTextMessage(req: ZaloTextMessageRequest): Promise<ZaloDeliveryResult> {
-    if (req.zaloUserId === 'SIMULATE_FAIL') {
+  async getMe(): Promise<ZaloBotInfo> {
+    return {
+      id: '2654916797201548653',
+      accountName: 'bot.wUeLkIyj',
+      displayName: 'Bot Safco Agent (Mock)',
+      accountType: 'BASIC',
+      canJoinGroups: true,
+    };
+  }
+
+  async sendMessage(req: ZaloBotSendMessageRequest): Promise<ZaloBotDeliveryResult> {
+    if (req.chatId === 'SIMULATE_FAIL') {
       return {
         success: false,
         providerName: this.providerName,
         errorCode: 'MOCK_SIMULATED_ERROR',
-        errorMessage: 'Simulated Zalo OA API outage for resilience testing',
+        errorMessage: 'Simulated Zalo Bot API outage for resilience testing',
       };
     }
 
     return {
       success: true,
       providerName: this.providerName,
-      externalMessageId: `mock_oa_${crypto.randomUUID().slice(0, 12)}`,
+      externalMessageId: `mock_bot_${crypto.randomUUID().slice(0, 12)}`,
     };
   }
 
-  async sendZbsTemplate(req: ZaloZbsTemplateRequest): Promise<ZaloDeliveryResult> {
-    if (req.zaloUserId === 'SIMULATE_FAIL') {
-      return {
-        success: false,
-        providerName: this.providerName,
-        errorCode: 'MOCK_ZBS_ERROR',
-        errorMessage: 'Simulated ZBS template error',
-      };
-    }
-
-    return {
-      success: true,
-      providerName: this.providerName,
-      externalMessageId: `mock_zbs_${crypto.randomUUID().slice(0, 12)}`,
-    };
+  async getUpdates(): Promise<ZaloBotUpdateEvent | null> {
+    return null;
   }
 
-  async refreshAccessToken(): Promise<ZaloOAuthTokenResult> {
-    return {
-      accessToken: `mock_access_${crypto.randomUUID()}`,
-      refreshToken: `mock_refresh_${crypto.randomUUID()}`,
-      expiresInSeconds: 90000,
-    };
+  async setWebhook(): Promise<{ ok: boolean; description?: string }> {
+    return { ok: true, description: 'Mock webhook registered' };
   }
 
-  async exchangeOAuthCode(): Promise<ZaloOAuthTokenResult> {
-    return {
-      accessToken: `mock_access_${crypto.randomUUID()}`,
-      refreshToken: `mock_refresh_${crypto.randomUUID()}`,
-      expiresInSeconds: 90000,
-    };
+  async deleteWebhook(): Promise<{ ok: boolean }> {
+    return { ok: true };
   }
 }
 
 /**
- * Official Zalo OA OpenAPI v3 & ZBS Template Provider.
- * Requires valid company OA credentials configured via environment variables & OAuth.
+ * Official Zalo Bot Platform HTTP API Provider (https://bot-api.zaloplatforms.com).
+ * No Zalo OA required — works directly with Bot Token from Zalo Bot Creator.
  */
-export class LiveZaloOAProvider implements IZaloNotificationProvider {
-  public readonly providerName = 'ZALO_OA_LIVE' as const;
+export class LiveZaloBotProvider implements IZaloBotProvider {
+  public readonly providerName = 'ZALO_BOT_LIVE' as const;
 
-  async sendTextMessage(req: ZaloTextMessageRequest): Promise<ZaloDeliveryResult> {
-    if (!req.accessToken) {
+  private buildUrl(botToken: string, method: string): string {
+    return `${ZALO_BOT_API_BASE}/bot${botToken}/${method}`;
+  }
+
+  async getMe(botToken?: string): Promise<ZaloBotInfo> {
+    if (!botToken) {
+      throw new Error('Thiếu Zalo Bot Token. Vui lòng cấu hình ZALO_BOT_TOKEN.');
+    }
+
+    const res = await fetch(this.buildUrl(botToken, 'getMe'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      error_code?: number;
+      description?: string;
+      result?: {
+        id: string;
+        account_name: string;
+        display_name: string;
+        account_type?: string;
+        can_join_groups?: boolean;
+      };
+    };
+
+    if (!res.ok || !json.ok || !json.result) {
+      throw new Error(json.description || `Zalo Bot getMe thất bại (code: ${json.error_code ?? res.status})`);
+    }
+
+    return {
+      id: json.result.id,
+      accountName: json.result.account_name,
+      displayName: json.result.display_name,
+      accountType: json.result.account_type,
+      canJoinGroups: json.result.can_join_groups,
+    };
+  }
+
+  async sendMessage(req: ZaloBotSendMessageRequest): Promise<ZaloBotDeliveryResult> {
+    if (!req.botToken) {
       return {
         success: false,
         providerName: this.providerName,
-        errorCode: 'MISSING_ACCESS_TOKEN',
-        errorMessage: 'Zalo OA access token chưa được kết nối qua OAuth.',
+        errorCode: 'MISSING_BOT_TOKEN',
+        errorMessage: 'Chưa cấu hình Zalo Bot Token.',
       };
     }
 
+    // Zalo Bot API text limit is 2000 characters
+    const safeText = req.text.length > 1990 ? `${req.text.slice(0, 1987)}...` : req.text;
+
     try {
-      const response = await fetch('https://openapi.zalo.me/v3.0/oa/message/cs', {
+      const res = await fetch(this.buildUrl(req.botToken, 'sendMessage'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          access_token: req.accessToken,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          recipient: { user_id: req.zaloUserId },
-          message: { text: req.text },
+          chat_id: req.chatId,
+          text: safeText,
         }),
       });
 
-      const json = (await response.json()) as {
-        error?: number;
-        message?: string;
-        data?: { message_id?: string };
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error_code?: number;
+        description?: string;
+        result?: { message_id?: string };
       };
 
-      if (response.ok && json.error === 0) {
+      if (res.ok && json.ok) {
         return {
           success: true,
           providerName: this.providerName,
-          externalMessageId: json.data?.message_id,
+          externalMessageId: json.result?.message_id ?? `zbot_${Date.now()}`,
         };
       }
 
       return {
         success: false,
         providerName: this.providerName,
-        errorCode: String(json.error ?? response.status),
-        errorMessage: json.message ?? 'Zalo OA OpenAPI rejected request',
+        errorCode: String(json.error_code ?? res.status),
+        errorMessage: json.description ?? 'Zalo Bot API rejected sendMessage',
       };
     } catch (err) {
       return {
         success: false,
         providerName: this.providerName,
         errorCode: 'NETWORK_ERROR',
-        errorMessage: err instanceof Error ? err.message : 'Network error calling Zalo OA API',
+        errorMessage: err instanceof Error ? err.message : 'Lỗi kết nối mạng tới Zalo Bot API',
       };
     }
   }
 
-  async sendZbsTemplate(req: ZaloZbsTemplateRequest): Promise<ZaloDeliveryResult> {
-    if (!req.accessToken) {
-      return {
-        success: false,
-        providerName: this.providerName,
-        errorCode: 'MISSING_ACCESS_TOKEN',
-        errorMessage: 'Zalo OA access token chưa được kết nối.',
-      };
+  async getUpdates(botToken?: string, timeoutSeconds = 5): Promise<ZaloBotUpdateEvent | null> {
+    if (!botToken) {
+      throw new Error('Thiếu Zalo Bot Token.');
     }
 
-    try {
-      const response = await fetch('https://business.openapi.zalo.me/message/template', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          access_token: req.accessToken,
-        },
-        body: JSON.stringify({
-          phone: req.zaloUserId,
-          template_id: req.templateId,
-          template_data: req.templateData,
-        }),
-      });
-
-      const json = (await response.json()) as {
-        error?: number;
-        message?: string;
-        data?: { msg_id?: string };
-      };
-
-      if (response.ok && json.error === 0) {
-        return {
-          success: true,
-          providerName: this.providerName,
-          externalMessageId: json.data?.msg_id,
-        };
-      }
-
-      return {
-        success: false,
-        providerName: this.providerName,
-        errorCode: String(json.error ?? response.status),
-        errorMessage: json.message ?? 'Zalo ZBS API rejected template',
-      };
-    } catch (err) {
-      return {
-        success: false,
-        providerName: this.providerName,
-        errorCode: 'NETWORK_ERROR',
-        errorMessage: err instanceof Error ? err.message : 'Network error calling Zalo ZBS API',
-      };
-    }
-  }
-
-  async refreshAccessToken(params: {
-    appId: string;
-    appSecret: string;
-    refreshToken: string;
-  }): Promise<ZaloOAuthTokenResult> {
-    const body = new URLSearchParams({
-      refresh_token: params.refreshToken,
-      app_id: params.appId,
-      grant_type: 'refresh_token',
-    });
-
-    const response = await fetch('https://oauth.zaloapp.com/v4/oa/access_token', {
+    const res = await fetch(this.buildUrl(botToken, 'getUpdates'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        secret_key: params.appSecret,
-      },
-      body,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timeout: String(timeoutSeconds) }),
     });
 
-    const json = (await response.json()) as {
-      access_token?: string;
-      refresh_token?: string;
-      expires_in?: string | number;
-      error_name?: string;
-      error_description?: string;
+    const json = (await res.json()) as {
+      ok?: boolean;
+      error_code?: number;
+      description?: string;
+      result?: ZaloBotUpdateEvent | null;
     };
 
-    if (!response.ok || !json.access_token || !json.refresh_token) {
-      throw new Error(json.error_description || json.error_name || 'Failed to refresh Zalo OA token');
+    if (!res.ok || !json.ok) {
+      // Timeout or empty update returns error_code 408 / no new message cleanly
+      if (json.error_code === 408) return null;
+      throw new Error(json.description || `getUpdates thất bại (${json.error_code ?? res.status})`);
     }
 
-    return {
-      accessToken: json.access_token,
-      refreshToken: json.refresh_token,
-      expiresInSeconds: Number(json.expires_in) || 90000,
-    };
+    return json.result ?? null;
   }
 
-  async exchangeOAuthCode(params: {
-    appId: string;
-    appSecret: string;
-    code: string;
-  }): Promise<ZaloOAuthTokenResult> {
-    const body = new URLSearchParams({
-      code: params.code,
-      app_id: params.appId,
-      grant_type: 'authorization_code',
-    });
-
-    const response = await fetch('https://oauth.zaloapp.com/v4/oa/access_token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        secret_key: params.appSecret,
-      },
-      body,
-    });
-
-    const json = (await response.json()) as {
-      access_token?: string;
-      refresh_token?: string;
-      expires_in?: string | number;
-      error_description?: string;
-    };
-
-    if (!response.ok || !json.access_token || !json.refresh_token) {
-      throw new Error(json.error_description || 'Failed to exchange Zalo OAuth code');
+  async setWebhook(params: {
+    botToken?: string;
+    url: string;
+    secretToken: string;
+  }): Promise<{ ok: boolean; description?: string }> {
+    if (!params.botToken) {
+      throw new Error('Thiếu Zalo Bot Token.');
     }
 
-    return {
-      accessToken: json.access_token,
-      refreshToken: json.refresh_token,
-      expiresInSeconds: Number(json.expires_in) || 90000,
-    };
+    const res = await fetch(this.buildUrl(params.botToken, 'setWebhook'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: params.url,
+        secret_token: params.secretToken,
+      }),
+    });
+
+    const json = (await res.json()) as { ok?: boolean; description?: string; error_code?: number };
+    if (!res.ok || !json.ok) {
+      throw new Error(json.description || `setWebhook thất bại (${json.error_code ?? res.status})`);
+    }
+    return { ok: true, description: json.description };
+  }
+
+  async deleteWebhook(botToken?: string): Promise<{ ok: boolean }> {
+    if (!botToken) {
+      throw new Error('Thiếu Zalo Bot Token.');
+    }
+
+    const res = await fetch(this.buildUrl(botToken, 'deleteWebhook'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const json = (await res.json()) as { ok?: boolean; description?: string };
+    if (!res.ok || !json.ok) {
+      throw new Error(json.description || 'deleteWebhook thất bại');
+    }
+    return { ok: true };
   }
 }
 
-export function getZaloProvider(mode: ZaloProviderMode): IZaloNotificationProvider {
-  return mode === ZaloProviderMode.LIVE ? new LiveZaloOAProvider() : new MockZaloProvider();
+export function getZaloBotProvider(mode: ZaloProviderMode): IZaloBotProvider {
+  return mode === ZaloProviderMode.LIVE ? new LiveZaloBotProvider() : new MockZaloBotProvider();
 }

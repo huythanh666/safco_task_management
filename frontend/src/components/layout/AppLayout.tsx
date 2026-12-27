@@ -44,7 +44,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/reports', label: 'Báo cáo & Hiệu suất', icon: BarChart3 },
   { to: '/departments', label: 'Phòng ban', icon: Building2 },
   { to: '/employees', label: 'Nhân sự', icon: Users },
-  { to: '/zalo-settings', label: 'Tích hợp Zalo OA', icon: MessageSquareCode, roles: ['SUPER_ADMIN', 'DIRECTOR'] },
+  { to: '/zalo-settings', label: 'Tích hợp Zalo Bot', icon: MessageSquareCode, roles: ['SUPER_ADMIN', 'DIRECTOR'] },
   { to: '/settings', label: 'Cấu hình hệ thống', icon: Settings, roles: ['SUPER_ADMIN'] },
   { to: '/audit-logs', label: 'Nhật ký kiểm toán', icon: ShieldCheck, roles: ['SUPER_ADMIN', 'DIRECTOR'] },
 ];

@@ -306,14 +306,14 @@ async function main() {
     });
   }
 
-  // 7. Default Zalo OA record in MOCK mode
+  // 7. Default Zalo Bot record (Bot Safco Agent — no Zalo OA needed)
   await prisma.zaloAccount.upsert({
-    where: { oaId: 'SAFCO_OA_MOCK' },
-    update: {},
+    where: { oaId: '2654916797201548653' },
+    update: { oaName: 'Bot Safco Agent', appId: 'bot.wUeLkIyj' },
     create: {
-      oaId: 'SAFCO_OA_MOCK',
-      oaName: 'SAFCO Official Account (Mock Dev)',
-      appId: 'MOCK_APP_ID',
+      oaId: '2654916797201548653',
+      oaName: 'Bot Safco Agent',
+      appId: 'bot.wUeLkIyj',
       providerMode: ZaloProviderMode.MOCK,
       isActive: true,
     },

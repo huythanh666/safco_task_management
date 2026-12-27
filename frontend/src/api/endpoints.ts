@@ -336,13 +336,31 @@ export const zaloApi = {
     const res = await apiClient.put('/zalo/config', payload);
     return res.data.data as ZaloConfigInfo;
   },
-  getOAuthUrl: async () => {
-    const res = await apiClient.get('/zalo/oauth/url');
-    return res.data.data as { url: string; providerMode: string; note: string };
+  verifyBot: async () => {
+    const res = await apiClient.post('/zalo/verify');
+    return res.data.data as {
+      bot: { id: string; accountName: string; displayName: string; accountType?: string; canJoinGroups?: boolean };
+      config: ZaloConfigInfo;
+    };
   },
-  refreshToken: async () => {
-    const res = await apiClient.post('/zalo/oauth/refresh');
-    return res.data.data as ZaloConfigInfo;
+  registerWebhook: async (url: string, secretToken: string) => {
+    const res = await apiClient.post('/zalo/webhook/register', { url, secretToken });
+    return res.data.data;
+  },
+  deleteWebhook: async () => {
+    const res = await apiClient.delete('/zalo/webhook');
+    return res.data.data;
+  },
+  pollUpdates: async () => {
+    const res = await apiClient.post('/zalo/poll-updates');
+    return res.data.data as {
+      hasUpdate: boolean;
+      message?: string;
+      chatId?: string | null;
+      displayName?: string | null;
+      text?: string;
+      actionTaken?: string;
+    };
   },
   listEmployees: async () => {
     const res = await apiClient.get('/zalo/employees');
@@ -355,7 +373,7 @@ export const zaloApi = {
   unlinkEmployee: async (userId: number) => {
     await apiClient.delete(`/zalo/employees/${userId}/link`);
   },
-  testSend: async (payload: { userId: number; message: string; templateId?: string }) => {
+  testSend: async (payload: { userId?: number; chatId?: string; message: string }) => {
     const res = await apiClient.post('/zalo/test-send', payload);
     return res.data.data as NotificationLogItem;
   },

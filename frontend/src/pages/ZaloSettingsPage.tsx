@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Bot,
   CheckCircle2,
+  ExternalLink,
   Link2,
-  MessageSquareCode,
+  Radio,
   RefreshCw,
   Save,
   Send,
   Unlink,
+  Webhook,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { zaloApi } from '../api/endpoints';
@@ -26,23 +29,28 @@ export function ZaloSettingsPage() {
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
 
-  // Config form state
-  const [oaId, setOaId] = useState('');
-  const [oaName, setOaName] = useState('');
-  const [appId, setAppId] = useState('');
-  const [providerMode, setProviderMode] = useState<'MOCK' | 'LIVE'>('MOCK');
+  // Bot config state
+  const [botName, setBotName] = useState('');
+  const [botAccountName, setBotAccountName] = useState('');
+  const [providerMode, setProviderMode] = useState<'MOCK' | 'LIVE'>('LIVE');
   const [isActive, setIsActive] = useState(true);
+  const [botToken, setBotToken] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
+
+  // Webhook registration
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [webhookRegSecret, setWebhookRegSecret] = useState('safco-bot-webhook-secret-2026');
 
   // Test send state
   const [testUserId, setTestUserId] = useState('');
+  const [directChatId, setDirectChatId] = useState('');
   const [testMessage, setTestMessage] = useState(
-    'SAFCO - THÔNG BÁO KIỂM THỬ\nHệ thống SAFCO Giao Việc đã kết nối thành công với Zalo OA.'
+    '🤖 SAFCO GIAO VIỆC\nĐây là tin nhắn kiểm thử gửi từ Bot Safco Agent (Zalo Bot Platform).'
   );
 
   // Link modal state
   const [linkTarget, setLinkTarget] = useState<ZaloEmployeeLinkRow | null>(null);
-  const [zaloUid, setZaloUid] = useState('');
+  const [zaloChatId, setZaloChatId] = useState('');
   const [zaloDisplay, setZaloDisplay] = useState('');
 
   // Logs filter
@@ -66,9 +74,8 @@ export function ZaloSettingsPage() {
 
   useEffect(() => {
     if (config) {
-      setOaId(config.oaId);
-      setOaName(config.oaName);
-      setAppId(config.appId);
+      setBotName(config.botName);
+      setBotAccountName(config.botAccountName);
       setProviderMode(config.providerMode);
       setIsActive(config.isActive);
     }
@@ -77,34 +84,66 @@ export function ZaloSettingsPage() {
   const saveConfigMut = useMutation({
     mutationFn: () =>
       zaloApi.updateConfig({
-        oaId,
-        oaName,
-        appId,
+        botName,
+        botAccountName,
         providerMode,
         isActive,
+        ...(botToken.trim() ? { botToken: botToken.trim() } : {}),
         ...(webhookSecret.trim() ? { webhookSecret: webhookSecret.trim() } : {}),
       }),
     onSuccess: () => {
+      setBotToken('');
       setWebhookSecret('');
       setErrMsg(null);
-      setOkMsg('Đã lưu cấu hình Zalo OA (các thông tin bí mật đã được mã hóa AES-256-GCM).');
+      setOkMsg('Đã lưu cấu hình Zalo Bot (Bot Token & Secret đã được mã hóa AES-256-GCM).');
       qc.invalidateQueries({ queryKey: ['zalo', 'config'] });
     },
     onError: (e) => setErrMsg(extractApiError(e)),
   });
 
-  const refreshTokenMut = useMutation({
-    mutationFn: zaloApi.refreshToken,
+  const verifyMut = useMutation({
+    mutationFn: zaloApi.verifyBot,
+    onSuccess: (res) => {
+      setErrMsg(null);
+      setOkMsg(`✅ Kết nối Zalo Bot thành công: ${res.bot.displayName} (@${res.bot.accountName}, ID: ${res.bot.id})`);
+      qc.invalidateQueries({ queryKey: ['zalo', 'config'] });
+    },
+    onError: (e) => setErrMsg(extractApiError(e)),
+  });
+
+  const pollMut = useMutation({
+    mutationFn: zaloApi.pollUpdates,
+    onSuccess: (res) => {
+      setErrMsg(null);
+      if (!res.hasUpdate) {
+        setOkMsg(res.message || 'Không có tin nhắn mới gửi tới Bot.');
+      } else {
+        setOkMsg(
+          `Đã xử lý tin nhắn từ ${res.displayName ?? res.chatId} (chat_id: ${res.chatId}): "${res.text ?? ''}" → ${res.actionTaken}`
+        );
+        qc.invalidateQueries({ queryKey: ['zalo'] });
+      }
+    },
+    onError: (e) => setErrMsg(extractApiError(e)),
+  });
+
+  const setWebhookMut = useMutation({
+    mutationFn: () => zaloApi.registerWebhook(webhookUrl, webhookRegSecret),
     onSuccess: () => {
       setErrMsg(null);
-      setOkMsg('Đã làm mới OAuth access token thành công.');
+      setOkMsg(`Đã đăng ký Webhook HTTPS thành công: ${webhookUrl}`);
       qc.invalidateQueries({ queryKey: ['zalo', 'config'] });
     },
     onError: (e) => setErrMsg(extractApiError(e)),
   });
 
   const testSendMut = useMutation({
-    mutationFn: () => zaloApi.testSend({ userId: Number(testUserId), message: testMessage }),
+    mutationFn: () =>
+      zaloApi.testSend({
+        ...(testUserId ? { userId: Number(testUserId) } : {}),
+        ...(directChatId.trim() ? { chatId: directChatId.trim() } : {}),
+        message: testMessage,
+      }),
     onSuccess: (res) => {
       setErrMsg(null);
       setOkMsg(
@@ -118,13 +157,13 @@ export function ZaloSettingsPage() {
   const linkMut = useMutation({
     mutationFn: () =>
       zaloApi.linkEmployee(linkTarget!.userId, {
-        zaloUserId: zaloUid,
+        zaloUserId: zaloChatId,
         zaloDisplayName: zaloDisplay || linkTarget!.fullName,
         isFollowingOa: true,
       }),
     onSuccess: () => {
       setLinkTarget(null);
-      setZaloUid('');
+      setZaloChatId('');
       setErrMsg(null);
       qc.invalidateQueries({ queryKey: ['zalo'] });
     },
@@ -143,23 +182,34 @@ export function ZaloSettingsPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">
-            <MessageSquareCode className="h-5 w-5 text-navy-800" />
-            Tích hợp Zalo Official Account (OA)
+            <Bot className="h-5 w-5 text-navy-800" />
+            Tích hợp Zalo Bot ({config?.botName ?? 'Bot Safco Agent'})
           </h1>
           <p className="text-sm text-slate-500">
-            Kết nối Zalo OA OpenAPI chính thức, liên kết Zalo UID nhân viên và theo dõi nhật ký gửi thông báo
+            Sử dụng trực tiếp Zalo Bot Platform HTTP API (<code>bot-api.zaloplatforms.com</code>) — không cần Zalo OA
           </p>
         </div>
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-            config?.providerMode === 'LIVE'
-              ? 'bg-emerald-100 text-emerald-800'
-              : 'bg-amber-100 text-amber-800'
-          }`}
-        >
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          Chế độ: {config?.providerMode ?? 'MOCK'} • Đã liên kết {config?.linkedEmployeeCount ?? 0} nhân viên
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={config?.inviteUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-secondary text-xs"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Link mời Bot vào nhóm
+          </a>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+              config?.providerMode === 'LIVE'
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {config?.providerMode ?? 'MOCK'} • {config?.linkedEmployeeCount ?? 0} NV đã liên kết
+          </span>
+        </div>
       </div>
 
       {errMsg && <ErrorAlert message={errMsg} />}
@@ -169,11 +219,28 @@ export function ZaloSettingsPage() {
         </div>
       )}
 
+      {/* Self-linking quick banner */}
+      <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900">
+        <div className="font-semibold">Cách nhân viên tự liên kết nhận thông báo Zalo (chỉ mất 5 giây):</div>
+        <p className="mt-1">
+          Nhân viên mở Zalo tìm <strong>{config?.botName}</strong> (<code>@{config?.botAccountName}</code>) hoặc vào{' '}
+          <a href={config?.inviteUrl} target="_blank" rel="noreferrer" className="font-semibold underline">
+            {config?.inviteUrl}
+          </a>
+          , sau đó nhắn <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold">/link SAF-0005</code> (hoặc{' '}
+          <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold">/link email@safco.vn</code>). Khi chạy local
+          chưa có domain HTTPS, bấm nút <strong>Đồng bộ tin nhắn (getUpdates)</strong> bên dưới để hệ thống tự khớp <code>chat_id</code>.
+        </p>
+      </div>
+
       {/* Tabs */}
       <div className="flex gap-2 border-b border-slate-200 pb-2">
         {[
-          { key: 'config' as const, label: 'Cấu hình OA & Gửi thử' },
-          { key: 'employees' as const, label: `Liên kết Nhân viên (${employees?.filter((e) => e.zaloLink).length ?? 0}/${employees?.length ?? 0})` },
+          { key: 'config' as const, label: 'Cấu hình Bot & Gửi thử' },
+          {
+            key: 'employees' as const,
+            label: `Liên kết Nhân viên (${employees?.filter((e) => e.zaloLink).length ?? 0}/${employees?.length ?? 0})`,
+          },
           { key: 'logs' as const, label: 'Nhật ký gửi thông báo' },
         ].map((t) => (
           <button
@@ -190,33 +257,57 @@ export function ZaloSettingsPage() {
 
       {tab === 'config' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Bot Config Card */}
           <div className="card p-5 space-y-4">
-            <h2 className="text-base font-semibold text-slate-900">Thông tin kết nối Zalo OA</h2>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="label-field text-xs">Zalo OA ID</label>
-                <input value={oaId} onChange={(e) => setOaId(e.target.value)} disabled={!isAdmin} className="input-field" />
-              </div>
-              <div>
-                <label className="label-field text-xs">Zalo App ID</label>
-                <input value={appId} onChange={(e) => setAppId(e.target.value)} disabled={!isAdmin} className="input-field" />
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-slate-900">Kết nối Zalo Bot</h2>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => verifyMut.mutate()}
+                  disabled={verifyMut.isPending}
+                  className="btn-secondary px-2.5 py-1 text-xs"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${verifyMut.isPending ? 'animate-spin' : ''}`} />
+                  Kiểm tra (getMe)
+                </button>
+                <button
+                  onClick={() => pollMut.mutate()}
+                  disabled={pollMut.isPending}
+                  className="btn-secondary px-2.5 py-1 text-xs"
+                >
+                  <Radio className="h-3.5 w-3.5" />
+                  Đồng bộ (getUpdates)
+                </button>
               </div>
             </div>
-            <div>
-              <label className="label-field text-xs">Tên hiển thị Official Account</label>
-              <input value={oaName} onChange={(e) => setOaName(e.target.value)} disabled={!isAdmin} className="input-field" />
-            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="label-field text-xs">Chế độ Provider</label>
+                <label className="label-field text-xs">Tên Bot hiển thị</label>
+                <input value={botName} onChange={(e) => setBotName(e.target.value)} disabled={!isAdmin} className="input-field" />
+              </div>
+              <div>
+                <label className="label-field text-xs">Handle Bot</label>
+                <input
+                  value={botAccountName}
+                  onChange={(e) => setBotAccountName(e.target.value)}
+                  disabled={!isAdmin}
+                  className="input-field"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="label-field text-xs">Chế độ chạy</label>
                 <select
                   value={providerMode}
                   onChange={(e) => setProviderMode(e.target.value as 'MOCK' | 'LIVE')}
                   disabled={!isAdmin}
                   className="input-field"
                 >
-                  <option value="MOCK">MOCK (Phát triển / Kiểm thử)</option>
-                  <option value="LIVE">LIVE (Zalo OA OpenAPI chính thức)</option>
+                  <option value="LIVE">LIVE (Zalo Bot Platform thật)</option>
+                  <option value="MOCK">MOCK (Mô phỏng kiểm thử)</option>
                 </select>
               </div>
               <div className="flex items-end pb-2">
@@ -227,63 +318,114 @@ export function ZaloSettingsPage() {
                     disabled={!isAdmin}
                     onChange={(e) => setIsActive(e.target.checked)}
                   />
-                  Bật gửi thông báo Zalo OA
+                  Bật gửi thông báo qua Zalo Bot
                 </label>
               </div>
             </div>
+
             {isAdmin && (
-              <div>
-                <label className="label-field text-xs">
-                  Webhook Secret mới (để trống nếu giữ nguyên — {config?.hasWebhookSecret ? 'đã cấu hình' : 'chưa thiết lập'})
-                </label>
-                <input
-                  type="password"
-                  value={webhookSecret}
-                  onChange={(e) => setWebhookSecret(e.target.value)}
-                  placeholder="Nhập mã bí mật Webhook từ Zalo Developers..."
-                  className="input-field"
-                />
-              </div>
-            )}
-            <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 space-y-1">
-              <div>Endpoint Webhook: <code className="font-mono text-navy-800">POST /api/v1/webhooks/zalo</code></div>
-              <div>Trạng thái OAuth Token: {config?.hasAccessToken ? `Đã kết nối (hết hạn ${formatVnDateTime(config.tokenExpiresAt)})` : 'Chưa kết nối OAuth'}</div>
-            </div>
-            {isAdmin && (
-              <div className="flex flex-wrap gap-2">
+              <>
+                <div>
+                  <label className="label-field text-xs">
+                    Zalo Bot Token mới ({config?.hasBotToken ? 'đã lưu mã hóa AES-256-GCM' : 'chưa thiết lập'})
+                  </label>
+                  <input
+                    type="password"
+                    value={botToken}
+                    onChange={(e) => setBotToken(e.target.value)}
+                    placeholder="Để trống nếu giữ nguyên token hiện tại..."
+                    className="input-field"
+                  />
+                </div>
+                <div>
+                  <label className="label-field text-xs">
+                    Webhook Secret Token ({config?.hasWebhookSecret ? 'đã thiết lập' : 'chưa thiết lập'})
+                  </label>
+                  <input
+                    type="password"
+                    value={webhookSecret}
+                    onChange={(e) => setWebhookSecret(e.target.value)}
+                    placeholder="8–256 ký tự (kiểm tra header X-Bot-Api-Secret-Token)"
+                    className="input-field"
+                  />
+                </div>
                 <button onClick={() => saveConfigMut.mutate()} disabled={saveConfigMut.isPending} className="btn-primary">
                   <Save className="h-4 w-4" />
-                  Lưu cấu hình
+                  Lưu cấu hình Bot
                 </button>
-                <button
-                  onClick={() => refreshTokenMut.mutate()}
-                  disabled={refreshTokenMut.isPending}
-                  className="btn-secondary"
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  Làm mới Token
-                </button>
+              </>
+            )}
+
+            {/* Webhook registration for Production */}
+            {isAdmin && (
+              <div className="border-t border-slate-200 pt-4 space-y-3">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+                  <Webhook className="h-4 w-4 text-navy-700" />
+                  Đăng ký Webhook HTTPS (Production)
+                </div>
+                <input
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder="https://giaoviec.safco.vn/api/v1/webhooks/zalo"
+                  className="input-field text-xs"
+                />
+                <div className="flex gap-2">
+                  <input
+                    value={webhookRegSecret}
+                    onChange={(e) => setWebhookRegSecret(e.target.value)}
+                    placeholder="Secret token (8-256 ký tự)"
+                    className="input-field flex-1 text-xs"
+                  />
+                  <button
+                    onClick={() => setWebhookMut.mutate()}
+                    disabled={!webhookUrl || webhookRegSecret.length < 8 || setWebhookMut.isPending}
+                    className="btn-secondary shrink-0 text-xs"
+                  >
+                    Đăng ký (setWebhook)
+                  </button>
+                </div>
               </div>
             )}
           </div>
 
+          {/* Test Send Card */}
           <div className="card p-5 space-y-4">
-            <h2 className="text-base font-semibold text-slate-900">Gửi thử thông báo kiểm tra</h2>
+            <h2 className="text-base font-semibold text-slate-900">Gửi thử tin nhắn Zalo Bot</h2>
             <div>
-              <label className="label-field text-xs">Chọn nhân viên nhận tin</label>
-              <select value={testUserId} onChange={(e) => setTestUserId(e.target.value)} className="input-field">
-                <option value="">-- Chọn nhân viên --</option>
+              <label className="label-field text-xs">Chọn nhân viên đã liên kết</label>
+              <select
+                value={testUserId}
+                onChange={(e) => {
+                  setTestUserId(e.target.value);
+                  if (e.target.value) setDirectChatId('');
+                }}
+                className="input-field"
+              >
+                <option value="">-- Hoặc nhập trực tiếp chat_id bên dưới --</option>
                 {employees?.map((e) => (
                   <option key={e.userId} value={e.userId}>
-                    {e.employeeCode} — {e.fullName} {e.zaloLink ? `(UID: ${e.zaloLink.zaloUserId})` : '(Chưa liên kết)'}
+                    {e.employeeCode} — {e.fullName}{' '}
+                    {e.zaloLink ? `(chat_id: ${e.zaloLink.zaloUserId})` : '(Chưa liên kết)'}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="label-field text-xs">Nội dung tin nhắn thử nghiệm</label>
+              <label className="label-field text-xs">Hoặc gửi thẳng tới Zalo chat_id (cá nhân / nhóm)</label>
+              <input
+                value={directChatId}
+                onChange={(e) => {
+                  setDirectChatId(e.target.value);
+                  if (e.target.value) setTestUserId('');
+                }}
+                placeholder="VD: 6ede9afa66b88fe6d6a9"
+                className="input-field font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="label-field text-xs">Nội dung tin nhắn (tối đa 2000 ký tự)</label>
               <textarea
-                rows={4}
+                rows={5}
                 value={testMessage}
                 onChange={(e) => setTestMessage(e.target.value)}
                 className="input-field"
@@ -291,11 +433,11 @@ export function ZaloSettingsPage() {
             </div>
             <button
               onClick={() => testSendMut.mutate()}
-              disabled={!testUserId || !testMessage.trim() || testSendMut.isPending}
+              disabled={(!testUserId && !directChatId.trim()) || !testMessage.trim() || testSendMut.isPending}
               className="btn-success"
             >
               <Send className="h-4 w-4" />
-              Gửi thử qua {config?.providerMode ?? 'MOCK'}
+              Gửi tin nhắn qua {config?.providerMode ?? 'LIVE'}
             </button>
           </div>
         </div>
@@ -308,9 +450,9 @@ export function ZaloSettingsPage() {
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Nhân viên</th>
-                  <th className="px-4 py-3">Zalo UID</th>
-                  <th className="px-4 py-3">Quan tâm OA</th>
-                  <th className="px-4 py-3">Cửa sổ tương tác 48h</th>
+                  <th className="px-4 py-3">Zalo chat_id</th>
+                  <th className="px-4 py-3">Trạng thái nhận tin</th>
+                  <th className="px-4 py-3">Tương tác gần nhất</th>
                   {isAdmin && <th className="px-4 py-3 text-right">Thao tác</th>}
                 </tr>
               </thead>
@@ -319,7 +461,9 @@ export function ZaloSettingsPage() {
                   <tr key={emp.userId}>
                     <td className="px-4 py-3">
                       <div className="font-medium text-slate-900">{emp.fullName}</div>
-                      <div className="text-xs text-slate-500">{emp.employeeCode} • {emp.email}</div>
+                      <div className="text-xs text-slate-500">
+                        {emp.employeeCode} • {emp.email}
+                      </div>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-700">
                       {emp.zaloLink?.zaloUserId ?? <span className="text-slate-400">Chưa liên kết</span>}
@@ -333,22 +477,14 @@ export function ZaloSettingsPage() {
                               : 'bg-rose-50 text-rose-700'
                           }`}
                         >
-                          {emp.zaloLink.isFollowingOa ? 'Đang quan tâm' : 'Đã bỏ quan tâm'}
+                          {emp.zaloLink.isFollowingOa ? 'Đang bật' : 'Đang tắt'}
                         </span>
                       ) : (
                         '—'
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      {emp.zaloLink ? (
-                        emp.zaloLink.within48hWindow ? (
-                          <span className="text-emerald-700 font-medium">Hợp lệ (&le; 48h)</span>
-                        ) : (
-                          <span className="text-amber-700">Quá 48h (cần ZBS Template)</span>
-                        )
-                      ) : (
-                        '—'
-                      )}
+                      {formatVnDateTime(emp.zaloLink?.lastUserInteractionAt)}
                     </td>
                     {isAdmin && (
                       <td className="px-4 py-3 text-right">
@@ -356,13 +492,13 @@ export function ZaloSettingsPage() {
                           <button
                             onClick={() => {
                               setLinkTarget(emp);
-                              setZaloUid(emp.zaloLink?.zaloUserId ?? '');
+                              setZaloChatId(emp.zaloLink?.zaloUserId ?? '');
                               setZaloDisplay(emp.zaloLink?.zaloDisplayName ?? emp.fullName);
                             }}
                             className="btn-secondary px-2.5 py-1 text-xs"
                           >
                             <Link2 className="h-3.5 w-3.5" />
-                            {emp.zaloLink ? 'Cập nhật UID' : 'Liên kết'}
+                            {emp.zaloLink ? 'Sửa chat_id' : 'Liên kết'}
                           </button>
                           {emp.zaloLink && (
                             <button
@@ -398,7 +534,7 @@ export function ZaloSettingsPage() {
               <option value="">Tất cả trạng thái gửi</option>
               <option value="SENT">SENT (Đã gửi)</option>
               <option value="FAILED">FAILED (Lỗi)</option>
-              <option value="SKIPPED">SKIPPED (Bỏ qua theo chính sách)</option>
+              <option value="SKIPPED">SKIPPED (Bỏ qua)</option>
             </select>
           </div>
           {!logs?.items.length ? (
@@ -410,23 +546,22 @@ export function ZaloSettingsPage() {
                   <thead className="bg-slate-50 text-left font-semibold uppercase text-slate-500">
                     <tr>
                       <th className="px-4 py-3">Thời gian</th>
-                      <th className="px-4 py-3">Kênh / Provider</th>
-                      <th className="px-4 py-3">Người nhận</th>
+                      <th className="px-4 py-3">Provider</th>
+                      <th className="px-4 py-3">Người nhận / chat_id</th>
                       <th className="px-4 py-3">Trạng thái</th>
-                      <th className="px-4 py-3">Chi tiết / Mã tin</th>
+                      <th className="px-4 py-3">Mã tin / Chi tiết</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {logs.items.map((l) => (
                       <tr key={l.id}>
                         <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">{formatVnDateTime(l.createdAt)}</td>
-                        <td className="px-4 py-2.5">
-                          <span className="font-semibold text-navy-800">{l.channel}</span>
-                          <div className="text-[11px] text-slate-500">{l.providerName}</div>
-                        </td>
+                        <td className="px-4 py-2.5 font-semibold text-navy-800">{l.providerName}</td>
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-slate-900">{l.recipientUser.fullName}</div>
-                          {l.recipientZaloUid && <div className="font-mono text-[10px] text-slate-400">{l.recipientZaloUid}</div>}
+                          {l.recipientZaloUid && (
+                            <div className="font-mono text-[10px] text-slate-400">{l.recipientZaloUid}</div>
+                          )}
                         </td>
                         <td className="px-4 py-2.5">
                           <span
@@ -443,7 +578,11 @@ export function ZaloSettingsPage() {
                         </td>
                         <td className="px-4 py-2.5 text-slate-600">
                           {l.externalMessageId && <div className="font-mono">{l.externalMessageId}</div>}
-                          {l.errorMessage && <div className="text-rose-600">{l.errorCode}: {l.errorMessage}</div>}
+                          {l.errorMessage && (
+                            <div className="text-rose-600">
+                              {l.errorCode}: {l.errorMessage}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -457,17 +596,17 @@ export function ZaloSettingsPage() {
 
       <Modal
         open={!!linkTarget}
-        title={`Liên kết Zalo UID — ${linkTarget?.fullName ?? ''}`}
+        title={`Liên kết Zalo chat_id — ${linkTarget?.fullName ?? ''}`}
         onClose={() => setLinkTarget(null)}
       >
         <div className="space-y-4">
           <div>
-            <label className="label-field">Zalo User ID (UID từ Zalo OA) *</label>
+            <label className="label-field">Zalo chat_id (cá nhân hoặc nhóm) *</label>
             <input
-              value={zaloUid}
-              onChange={(e) => setZaloUid(e.target.value)}
-              placeholder="VD: 1234567890123456789"
-              className="input-field"
+              value={zaloChatId}
+              onChange={(e) => setZaloChatId(e.target.value)}
+              placeholder="VD: 6ede9afa66b88fe6d6a9"
+              className="input-field font-mono"
             />
           </div>
           <div>
@@ -484,7 +623,7 @@ export function ZaloSettingsPage() {
             </button>
             <button
               onClick={() => linkMut.mutate()}
-              disabled={linkMut.isPending || zaloUid.trim().length < 3}
+              disabled={linkMut.isPending || zaloChatId.trim().length < 3}
               className="btn-primary"
             >
               Lưu liên kết

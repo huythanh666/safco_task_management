@@ -338,15 +338,14 @@ export interface ReminderScheduleConfig {
 
 export interface ZaloConfigInfo {
   id: number;
-  oaId: string;
-  oaName: string;
-  appId: string;
+  botId: string;
+  botName: string;
+  botAccountName: string;
+  inviteUrl: string;
   providerMode: 'MOCK' | 'LIVE';
   isActive: boolean;
-  hasAccessToken: boolean;
-  hasRefreshToken: boolean;
+  hasBotToken: boolean;
   hasWebhookSecret: boolean;
-  tokenExpiresAt: string | null;
   lastSyncedAt: string | null;
   linkedEmployeeCount: number;
 }
@@ -363,7 +362,6 @@ export interface ZaloEmployeeLinkRow {
     zaloDisplayName: string | null;
     isFollowingOa: boolean;
     lastUserInteractionAt: string | null;
-    within48hWindow: boolean;
     linkedAt: string;
   } | null;
 }

@@ -4,14 +4,13 @@ import {
   Prisma,
   ZaloProviderMode,
 } from '@prisma/client';
+import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
-import { getZaloProvider } from '../../providers/zalo.provider';
-import { computeZaloWebhookMac, decryptSecret, encryptSecret } from '../../utils/crypto';
-import { BadRequestError, NotFoundError, UnauthorizedError } from '../../utils/errors';
+import { getZaloBotProvider, ZaloBotUpdateEvent } from '../../providers/zalo.provider';
+import { decryptSecret, encryptSecret } from '../../utils/crypto';
 import { formatVnDateTime } from '../../utils/date';
+import { NotFoundError, UnauthorizedError } from '../../utils/errors';
 import { AuditService } from '../audit/audit.service';
-
-const INTERACTION_WINDOW_MS = 48 * 60 * 60 * 1000; // Official Zalo OA 48h interaction window
 
 export class ZaloService {
   static async getActiveAccount() {
@@ -19,18 +18,46 @@ export class ZaloService {
       where: { isActive: true },
       orderBy: { id: 'asc' },
     });
+
     if (!account) {
       account = await prisma.zaloAccount.create({
         data: {
-          oaId: process.env.ZALO_OA_ID || 'SAFCO_OA_MOCK',
-          oaName: 'SAFCO Official Account',
-          appId: process.env.ZALO_APP_ID || 'MOCK_APP_ID',
-          providerMode: ZaloProviderMode.MOCK,
+          oaId: '2654916797201548653',
+          oaName: 'Bot Safco Agent',
+          appId: 'bot.wUeLkIyj',
+          encryptedAccessToken: env.ZALO_BOT_TOKEN ? encryptSecret(env.ZALO_BOT_TOKEN) : null,
+          encryptedWebhookSecret: env.ZALO_BOT_WEBHOOK_SECRET
+            ? encryptSecret(env.ZALO_BOT_WEBHOOK_SECRET)
+            : null,
+          providerMode: env.ZALO_PROVIDER_MODE as ZaloProviderMode,
           isActive: true,
         },
       });
+    } else if (!account.encryptedAccessToken && env.ZALO_BOT_TOKEN) {
+      // Auto-hydrate encrypted bot token from env on first boot
+      account = await prisma.zaloAccount.update({
+        where: { id: account.id },
+        data: {
+          oaId: '2654916797201548653',
+          oaName: 'Bot Safco Agent',
+          appId: 'bot.wUeLkIyj',
+          encryptedAccessToken: encryptSecret(env.ZALO_BOT_TOKEN),
+          ...(env.ZALO_BOT_WEBHOOK_SECRET && !account.encryptedWebhookSecret
+            ? { encryptedWebhookSecret: encryptSecret(env.ZALO_BOT_WEBHOOK_SECRET) }
+            : {}),
+          providerMode: env.ZALO_PROVIDER_MODE as ZaloProviderMode,
+        },
+      });
     }
+
     return account;
+  }
+
+  private static resolveBotToken(account: { encryptedAccessToken: string | null }): string | undefined {
+    if (account.encryptedAccessToken) {
+      return decryptSecret(account.encryptedAccessToken);
+    }
+    return env.ZALO_BOT_TOKEN || undefined;
   }
 
   static async getConfigSafe() {
@@ -38,15 +65,14 @@ export class ZaloService {
     const linkedCount = await prisma.employeeZaloAccount.count({ where: { zaloAccountId: acc.id } });
     return {
       id: acc.id,
-      oaId: acc.oaId,
-      oaName: acc.oaName,
-      appId: acc.appId,
+      botId: acc.oaId,
+      botName: acc.oaName,
+      botAccountName: acc.appId,
+      inviteUrl: env.ZALO_BOT_INVITE_URL || `https://bot.zaloplatforms.com/groups/invite/${acc.appId}`,
       providerMode: acc.providerMode,
       isActive: acc.isActive,
-      hasAccessToken: !!acc.encryptedAccessToken,
-      hasRefreshToken: !!acc.encryptedRefreshToken,
+      hasBotToken: !!acc.encryptedAccessToken || !!env.ZALO_BOT_TOKEN,
       hasWebhookSecret: !!acc.encryptedWebhookSecret,
-      tokenExpiresAt: acc.tokenExpiresAt,
       lastSyncedAt: acc.lastSyncedAt,
       linkedEmployeeCount: linkedCount,
     };
@@ -54,13 +80,12 @@ export class ZaloService {
 
   static async updateConfig(
     input: {
-      oaId: string;
-      oaName: string;
-      appId: string;
+      botId?: string;
+      botName?: string;
+      botAccountName?: string;
       providerMode: ZaloProviderMode;
       isActive: boolean;
-      accessToken?: string;
-      refreshToken?: string;
+      botToken?: string;
       webhookSecret?: string;
     },
     actorId: number,
@@ -71,13 +96,12 @@ export class ZaloService {
     await prisma.zaloAccount.update({
       where: { id: existing.id },
       data: {
-        oaId: input.oaId,
-        oaName: input.oaName,
-        appId: input.appId,
+        ...(input.botId ? { oaId: input.botId } : {}),
+        ...(input.botName ? { oaName: input.botName } : {}),
+        ...(input.botAccountName ? { appId: input.botAccountName } : {}),
         providerMode: input.providerMode,
         isActive: input.isActive,
-        ...(input.accessToken ? { encryptedAccessToken: encryptSecret(input.accessToken) } : {}),
-        ...(input.refreshToken ? { encryptedRefreshToken: encryptSecret(input.refreshToken) } : {}),
+        ...(input.botToken ? { encryptedAccessToken: encryptSecret(input.botToken) } : {}),
         ...(input.webhookSecret ? { encryptedWebhookSecret: encryptSecret(input.webhookSecret) } : {}),
         lastSyncedAt: new Date(),
       },
@@ -85,100 +109,84 @@ export class ZaloService {
 
     await AuditService.log({
       actorId,
-      action: 'ZALO_CONFIG_UPDATED',
+      action: 'ZALO_BOT_CONFIG_UPDATED',
       resourceType: 'ZaloAccount',
       resourceId: existing.id,
       requestId,
-      metadata: { oaId: input.oaId, providerMode: input.providerMode },
+      metadata: { providerMode: input.providerMode, isActive: input.isActive },
     });
 
     return this.getConfigSafe();
   }
 
-  static async getOAuthUrl() {
+  static async verifyBotConnection(actorId: number) {
     const acc = await this.getActiveAccount();
-    const redirectUri = encodeURIComponent(
-      process.env.ZALO_REDIRECT_URI || 'http://localhost:4000/api/v1/zalo/oauth/callback'
-    );
-    const url = `https://oauth.zaloapp.com/v4/oa/permission?app_id=${encodeURIComponent(acc.appId)}&redirect_uri=${redirectUri}`;
+    const provider = getZaloBotProvider(acc.providerMode);
+    const botToken = this.resolveBotToken(acc);
+
+    const info = await provider.getMe(botToken);
+    await prisma.zaloAccount.update({
+      where: { id: acc.id },
+      data: {
+        oaId: info.id,
+        oaName: info.displayName,
+        appId: info.accountName,
+        lastSyncedAt: new Date(),
+      },
+    });
+
+    await AuditService.log({
+      actorId,
+      action: 'ZALO_BOT_VERIFIED',
+      resourceType: 'ZaloAccount',
+      resourceId: acc.id,
+      metadata: { botId: info.id, displayName: info.displayName, accountName: info.accountName },
+    });
+
     return {
-      url,
-      providerMode: acc.providerMode,
-      note:
-        acc.providerMode === ZaloProviderMode.MOCK
-          ? 'Hệ thống đang ở chế độ MOCK. Khi chuyển sang LIVE với ZALO_APP_ID & ZALO_APP_SECRET thật, đường dẫn này mở màn hình cấp quyền OA chính thức.'
-          : 'Mở đường dẫn này trên trình duyệt Quản trị viên OA để cấp quyền kết nối.',
+      bot: info,
+      config: await this.getConfigSafe(),
     };
   }
 
-  static async handleOAuthCallback(code: string, actorId?: number) {
-    if (!code) throw new BadRequestError('Thiếu authorization code từ Zalo OAuth.');
+  static async registerWebhook(url: string, secretToken: string, actorId: number, requestId?: string) {
     const acc = await this.getActiveAccount();
-    const provider = getZaloProvider(acc.providerMode);
-    const appSecret = process.env.ZALO_APP_SECRET || '';
+    const provider = getZaloBotProvider(acc.providerMode);
+    const botToken = this.resolveBotToken(acc);
 
-    const tokens = await provider.exchangeOAuthCode({
-      appId: acc.appId,
-      appSecret,
-      code,
-    });
-
-    const expiresAt = new Date(Date.now() + tokens.expiresInSeconds * 1000);
+    const res = await provider.setWebhook({ botToken, url, secretToken });
     await prisma.zaloAccount.update({
       where: { id: acc.id },
       data: {
-        encryptedAccessToken: encryptSecret(tokens.accessToken),
-        encryptedRefreshToken: encryptSecret(tokens.refreshToken),
-        tokenExpiresAt: expiresAt,
+        encryptedWebhookSecret: encryptSecret(secretToken),
         lastSyncedAt: new Date(),
       },
     });
 
     await AuditService.log({
-      actorId: actorId ?? null,
-      action: 'ZALO_OAUTH_CONNECTED',
+      actorId,
+      action: 'ZALO_BOT_WEBHOOK_SET',
       resourceType: 'ZaloAccount',
       resourceId: acc.id,
-      metadata: { providerMode: acc.providerMode },
+      requestId,
+      metadata: { url },
     });
 
-    return this.getConfigSafe();
+    return res;
   }
 
-  static async refreshToken(actorId?: number) {
+  static async removeWebhook(actorId: number) {
     const acc = await this.getActiveAccount();
-    const provider = getZaloProvider(acc.providerMode);
-
-    if (acc.providerMode === ZaloProviderMode.LIVE && !acc.encryptedRefreshToken) {
-      throw new BadRequestError('Chưa có refresh token để làm mới. Vui lòng kết nối lại OAuth.');
-    }
-
-    const refreshToken = acc.encryptedRefreshToken ? decryptSecret(acc.encryptedRefreshToken) : 'mock_refresh';
-    const tokens = await provider.refreshAccessToken({
-      appId: acc.appId,
-      appSecret: process.env.ZALO_APP_SECRET || '',
-      refreshToken,
-    });
-
-    const expiresAt = new Date(Date.now() + tokens.expiresInSeconds * 1000);
-    await prisma.zaloAccount.update({
-      where: { id: acc.id },
-      data: {
-        encryptedAccessToken: encryptSecret(tokens.accessToken),
-        encryptedRefreshToken: encryptSecret(tokens.refreshToken),
-        tokenExpiresAt: expiresAt,
-        lastSyncedAt: new Date(),
-      },
-    });
-
+    const provider = getZaloBotProvider(acc.providerMode);
+    const botToken = this.resolveBotToken(acc);
+    const res = await provider.deleteWebhook(botToken);
     await AuditService.log({
-      actorId: actorId ?? null,
-      action: 'ZALO_TOKEN_REFRESHED',
+      actorId,
+      action: 'ZALO_BOT_WEBHOOK_DELETED',
       resourceType: 'ZaloAccount',
       resourceId: acc.id,
     });
-
-    return this.getConfigSafe();
+    return res;
   }
 
   static async listEmployeesWithZalo() {
@@ -195,12 +203,8 @@ export class ZaloService {
       },
     });
 
-    const now = Date.now();
     return users.map((u) => {
       const link = u.employeeZaloAccount;
-      const within48h = link?.lastUserInteractionAt
-        ? now - link.lastUserInteractionAt.getTime() <= INTERACTION_WINDOW_MS
-        : false;
       return {
         userId: u.id,
         employeeCode: u.employeeCode,
@@ -210,11 +214,10 @@ export class ZaloService {
         zaloLink: link
           ? {
               id: link.id,
-              zaloUserId: link.zaloUserId,
+              zaloUserId: link.zaloUserId, // Zalo Bot chat_id
               zaloDisplayName: link.zaloDisplayName,
-              isFollowingOa: link.isFollowingOa,
+              isFollowingOa: link.isFollowingOa, // Active bot subscription
               lastUserInteractionAt: link.lastUserInteractionAt,
-              within48hWindow: within48h,
               linkedAt: link.linkedAt,
             }
           : null,
@@ -225,7 +228,7 @@ export class ZaloService {
   static async linkEmployee(
     userId: number,
     input: { zaloUserId: string; zaloDisplayName?: string | null; isFollowingOa: boolean },
-    actorId: number,
+    actorId: number | null,
     requestId?: string
   ) {
     const user = await prisma.user.findFirst({ where: { id: userId, deletedAt: null } });
@@ -255,11 +258,11 @@ export class ZaloService {
 
     await AuditService.log({
       actorId,
-      action: 'ZALO_EMPLOYEE_LINKED',
+      action: 'ZALO_BOT_EMPLOYEE_LINKED',
       resourceType: 'EmployeeZaloAccount',
       resourceId: saved.id,
       requestId,
-      metadata: { userId, zaloUserId: input.zaloUserId },
+      metadata: { userId, chatId: input.zaloUserId },
     });
 
     return saved;
@@ -269,7 +272,7 @@ export class ZaloService {
     await prisma.employeeZaloAccount.deleteMany({ where: { userId } });
     await AuditService.log({
       actorId,
-      action: 'ZALO_EMPLOYEE_UNLINKED',
+      action: 'ZALO_BOT_EMPLOYEE_UNLINKED',
       resourceType: 'User',
       resourceId: userId,
       requestId,
@@ -277,25 +280,22 @@ export class ZaloService {
   }
 
   /**
-   * Safe, non-blocking Zalo notification dispatcher.
-   * NEVER throws to callers so Zalo API issues cannot block core task workflows.
+   * Non-blocking Zalo Bot notification dispatcher.
+   * Sends directly via Zalo Bot Platform sendMessage API without requiring Zalo OA or ZBS templates.
    */
   static async dispatchForUser(params: {
     userId: number;
     text: string;
     reminderId?: number | null;
     notificationId?: number | null;
-    templateId?: string | null;
-    templateData?: Record<string, string>;
   }) {
     try {
       const acc = await this.getActiveAccount();
       if (!acc.isActive) return null;
 
-      const provider = getZaloProvider(acc.providerMode);
+      const provider = getZaloBotProvider(acc.providerMode);
       const link = await prisma.employeeZaloAccount.findUnique({ where: { userId: params.userId } });
 
-      // Policy check 1: Employee must be linked to Zalo UID
       if (!link) {
         return prisma.notificationLog.create({
           data: {
@@ -307,13 +307,12 @@ export class ZaloService {
             payloadJson: { text: params.text },
             status: DeliveryStatus.SKIPPED,
             errorCode: 'EMPLOYEE_NOT_LINKED_ZALO',
-            errorMessage: 'Nhân viên chưa liên kết Zalo UID.',
+            errorMessage: 'Nhân viên chưa liên kết Zalo Bot chat_id (nhắn /link <Mã NV> cho Bot).',
             attemptCount: 0,
           },
         });
       }
 
-      // Policy check 2: Recipient must be following OA
       if (!link.isFollowingOa) {
         return prisma.notificationLog.create({
           data: {
@@ -325,78 +324,28 @@ export class ZaloService {
             providerName: provider.providerName,
             payloadJson: { text: params.text },
             status: DeliveryStatus.SKIPPED,
-            errorCode: 'USER_UNFOLLOWED_OA',
-            errorMessage: 'Nhân viên đã bỏ quan tâm Zalo OA.',
+            errorCode: 'BOT_NOTIFICATIONS_MUTED',
+            errorMessage: 'Nhân viên đang tắt nhận thông báo từ Zalo Bot.',
             attemptCount: 0,
           },
         });
       }
 
-      // Policy check 3: 48h interaction window vs approved ZBS Template
-      const within48h = link.lastUserInteractionAt
-        ? Date.now() - link.lastUserInteractionAt.getTime() <= INTERACTION_WINDOW_MS
-        : false;
-
-      let accessToken: string | undefined;
-      if (acc.providerMode === ZaloProviderMode.LIVE) {
-        // Auto-refresh token if expiring within 5 minutes
-        if (
-          acc.tokenExpiresAt &&
-          acc.tokenExpiresAt.getTime() - Date.now() < 5 * 60 * 1000 &&
-          acc.encryptedRefreshToken
-        ) {
-          await this.refreshToken().catch(() => {});
-          const refreshed = await prisma.zaloAccount.findUnique({ where: { id: acc.id } });
-          if (refreshed?.encryptedAccessToken) {
-            accessToken = decryptSecret(refreshed.encryptedAccessToken);
-          }
-        } else if (acc.encryptedAccessToken) {
-          accessToken = decryptSecret(acc.encryptedAccessToken);
-        }
-      }
-
-      // If outside 48h window in LIVE mode and no ZBS template provided -> skip per official Zalo policy
-      if (!within48h && !params.templateId && acc.providerMode === ZaloProviderMode.LIVE) {
-        return prisma.notificationLog.create({
-          data: {
-            reminderId: params.reminderId ?? null,
-            notificationId: params.notificationId ?? null,
-            channel: NotificationChannel.ZALO_OA,
-            recipientUserId: params.userId,
-            recipientZaloUid: link.zaloUserId,
-            providerName: provider.providerName,
-            payloadJson: { text: params.text },
-            status: DeliveryStatus.SKIPPED,
-            errorCode: 'OUTSIDE_48H_NO_ZBS_TEMPLATE',
-            errorMessage: 'Quá cửa sổ tương tác 48 giờ và chưa cấu hình mã ZBS Template được duyệt.',
-            attemptCount: 0,
-          },
-        });
-      }
-
-      const useZbs = Boolean(params.templateId && !within48h);
-      const delivery = useZbs
-        ? await provider.sendZbsTemplate({
-            zaloUserId: link.zaloUserId,
-            templateId: params.templateId!,
-            templateData: params.templateData ?? { message: params.text },
-            accessToken,
-          })
-        : await provider.sendTextMessage({
-            zaloUserId: link.zaloUserId,
-            text: params.text,
-            accessToken,
-          });
+      const botToken = this.resolveBotToken(acc);
+      const delivery = await provider.sendMessage({
+        chatId: link.zaloUserId,
+        text: params.text,
+        botToken,
+      });
 
       return prisma.notificationLog.create({
         data: {
           reminderId: params.reminderId ?? null,
           notificationId: params.notificationId ?? null,
-          channel: useZbs ? NotificationChannel.ZALO_ZBS : NotificationChannel.ZALO_OA,
+          channel: NotificationChannel.ZALO_OA,
           recipientUserId: params.userId,
           recipientZaloUid: link.zaloUserId,
           providerName: delivery.providerName,
-          templateId: useZbs ? params.templateId ?? null : null,
           payloadJson: { text: params.text },
           status: delivery.success ? DeliveryStatus.SENT : DeliveryStatus.FAILED,
           externalMessageId: delivery.externalMessageId ?? null,
@@ -412,6 +361,29 @@ export class ZaloService {
     }
   }
 
+  static async sendDirectToChatId(chatId: string, text: string, actorId: number) {
+    const acc = await this.getActiveAccount();
+    const provider = getZaloBotProvider(acc.providerMode);
+    const botToken = this.resolveBotToken(acc);
+    const delivery = await provider.sendMessage({ chatId, text, botToken });
+
+    return prisma.notificationLog.create({
+      data: {
+        channel: NotificationChannel.ZALO_OA,
+        recipientUserId: actorId,
+        recipientZaloUid: chatId,
+        providerName: delivery.providerName,
+        payloadJson: { text },
+        status: delivery.success ? DeliveryStatus.SENT : DeliveryStatus.FAILED,
+        externalMessageId: delivery.externalMessageId ?? null,
+        errorCode: delivery.errorCode ?? null,
+        errorMessage: delivery.errorMessage ?? null,
+        attemptCount: 1,
+        sentAt: delivery.success ? new Date() : null,
+      },
+    });
+  }
+
   static formatTaskAssignedMessage(params: {
     taskCode: string;
     title: string;
@@ -424,7 +396,7 @@ export class ZaloService {
     return [
       header,
       '',
-      `Bạn vừa nhận được một công việc mới.`,
+      'Bạn vừa nhận được một công việc mới.',
       `Mã việc: ${params.taskCode}`,
       `Nội dung: ${params.title}`,
       `Người giao: ${params.assignerName}`,
@@ -435,64 +407,109 @@ export class ZaloService {
     ].join('\n');
   }
 
-  static async handleWebhook(
-    payload: {
-      app_id?: string;
-      event_name?: string;
-      timestamp?: string;
-      sender?: { id?: string };
-      follower?: { id?: string };
-    },
-    rawBody: string,
-    signatureHeader?: string
-  ) {
+  /**
+   * Processes incoming Zalo Bot event (from Webhook OR getUpdates polling).
+   * Supports self-linking via `/link <employeeCode|email>` or `/id`.
+   */
+  static async processBotEvent(event: ZaloBotUpdateEvent) {
     const acc = await this.getActiveAccount();
+    const provider = getZaloBotProvider(acc.providerMode);
+    const botToken = this.resolveBotToken(acc);
 
-    // Verify webhook signature when webhookSecret is configured
-    if (acc.encryptedWebhookSecret) {
-      const secret = decryptSecret(acc.encryptedWebhookSecret);
-      const expected = computeZaloWebhookMac(
-        payload.app_id || acc.appId,
-        rawBody,
-        String(payload.timestamp || ''),
-        secret
-      );
-      const provided = (signatureHeader || '').replace(/^mac=/i, '').trim();
-      if (!provided || provided !== expected) {
-        throw new UnauthorizedError('Chữ ký Zalo Webhook không hợp lệ.', 'INVALID_WEBHOOK_SIGNATURE');
-      }
-    }
+    const chatId = event.message?.chat?.id || event.message?.from?.id;
+    const displayName = event.message?.from?.display_name || undefined;
+    const text = (event.message?.text || '').trim();
+    const eventName = event.event_name || 'unknown';
 
-    const zaloUid = payload.follower?.id || payload.sender?.id;
-    const eventName = payload.event_name || 'unknown';
+    let actionTaken = 'logged';
 
-    if (zaloUid) {
-      if (eventName === 'follow') {
-        await prisma.employeeZaloAccount.updateMany({
-          where: { zaloAccountId: acc.id, zaloUserId: zaloUid },
-          data: { isFollowingOa: true, lastUserInteractionAt: new Date() },
+    if (chatId) {
+      // Update last interaction timestamp for any already linked user
+      await prisma.employeeZaloAccount.updateMany({
+        where: { zaloAccountId: acc.id, zaloUserId: chatId },
+        data: { lastUserInteractionAt: new Date(), isFollowingOa: true },
+      });
+
+      // Handle self-linking command: /link SAF-0005 or /link nhanvien1@safco.vn
+      const linkMatch = text.match(/^\/(?:link|start)\s+(\S+)/i);
+      if (linkMatch) {
+        const identifier = linkMatch[1].trim();
+        const user = await prisma.user.findFirst({
+          where: {
+            deletedAt: null,
+            OR: [{ employeeCode: identifier.toUpperCase() }, { email: identifier.toLowerCase() }],
+          },
         });
-      } else if (eventName === 'unfollow') {
-        await prisma.employeeZaloAccount.updateMany({
-          where: { zaloAccountId: acc.id, zaloUserId: zaloUid },
-          data: { isFollowingOa: false },
-        });
-      } else if (eventName.startsWith('user_send_')) {
-        await prisma.employeeZaloAccount.updateMany({
-          where: { zaloAccountId: acc.id, zaloUserId: zaloUid },
-          data: { isFollowingOa: true, lastUserInteractionAt: new Date() },
+
+        if (user) {
+          await this.linkEmployee(
+            user.id,
+            { zaloUserId: chatId, zaloDisplayName: displayName ?? user.fullName, isFollowingOa: true },
+            null
+          );
+          actionTaken = `linked_user_${user.employeeCode}`;
+          await provider.sendMessage({
+            chatId,
+            botToken,
+            text: `✅ Liên kết thành công!\nNhân viên: ${user.fullName} (${user.employeeCode})\nChat ID: ${chatId}\n\nBạn sẽ nhận thông báo giao việc & nhắc hạn tự động từ hệ thống SAFCO Giao Việc tại đây.`,
+          });
+        } else {
+          actionTaken = 'link_user_not_found';
+          await provider.sendMessage({
+            chatId,
+            botToken,
+            text: `❌ Không tìm thấy nhân viên với mã/email "${identifier}".\nVui lòng kiểm tra lại và nhắn: /link <Mã NV hoặc Email công ty>`,
+          });
+        }
+      } else if (/^\/id$/i.test(text) || /^\/start$/i.test(text)) {
+        actionTaken = 'replied_chat_id';
+        await provider.sendMessage({
+          chatId,
+          botToken,
+          text: `🤖 Bot Safco Agent\nChat ID của bạn: ${chatId}\n\nĐể tự động liên kết nhận thông báo công việc, hãy nhắn:\n/link <Mã nhân viên hoặc Email công ty>\nVí dụ: /link SAF-0005`,
         });
       }
     }
 
     await AuditService.log({
-      action: 'ZALO_WEBHOOK_RECEIVED',
+      action: 'ZALO_BOT_EVENT_PROCESSED',
       resourceType: 'ZaloAccount',
       resourceId: acc.id,
-      metadata: { eventName, zaloUid: zaloUid ?? null },
+      metadata: { eventName, chatId: chatId ?? null, actionTaken },
     });
 
-    return { received: true, eventName, zaloUid: zaloUid ?? null };
+    return { received: true, eventName, chatId: chatId ?? null, displayName: displayName ?? null, text, actionTaken };
+  }
+
+  static async handleWebhook(payload: ZaloBotUpdateEvent, secretTokenHeader?: string) {
+    const acc = await this.getActiveAccount();
+
+    if (acc.encryptedWebhookSecret) {
+      const expectedSecret = decryptSecret(acc.encryptedWebhookSecret);
+      const provided = (secretTokenHeader || '').trim();
+      if (!provided || provided !== expectedSecret) {
+        throw new UnauthorizedError(
+          'Header X-Bot-Api-Secret-Token không hợp lệ.',
+          'INVALID_WEBHOOK_SIGNATURE'
+        );
+      }
+    }
+
+    return this.processBotEvent(payload);
+  }
+
+  static async pollLatestUpdate() {
+    const acc = await this.getActiveAccount();
+    const provider = getZaloBotProvider(acc.providerMode);
+    const botToken = this.resolveBotToken(acc);
+
+    const update = await provider.getUpdates(botToken, 5);
+    if (!update) {
+      return { hasUpdate: false, message: 'Không có tin nhắn mới gửi tới Bot.' };
+    }
+
+    const processed = await this.processBotEvent(update);
+    return { hasUpdate: true, ...processed };
   }
 
   static async listLogs(params: {

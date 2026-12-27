@@ -22,6 +22,9 @@ const envSchema = z.object({
   MAX_DOCUMENT_SIZE_MB: z.coerce.number().positive().default(25),
   MAX_MEDIA_SIZE_MB: z.coerce.number().positive().default(100),
   ZALO_PROVIDER_MODE: z.enum(['MOCK', 'LIVE']).default('MOCK'),
+  ZALO_BOT_TOKEN: z.string().optional().default(''),
+  ZALO_BOT_WEBHOOK_SECRET: z.string().optional().default(''),
+  ZALO_BOT_INVITE_URL: z.string().optional().default('https://bot.zaloplatforms.com/groups/invite/bot.wUeLkIyj'),
 });
 
 const parsed = envSchema.safeParse(process.env);
