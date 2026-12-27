@@ -4,7 +4,7 @@ Hệ thống Quản lý Giao việc Doanh nghiệp cho Công ty SAFCO: giao vi�
 
 ## Trạng thái dự án
 
-- **Giai đoạn hiện tại:** Hoàn tất **Lần 1** (Kiến trúc & ERD), **Lần 2** (Database & Core Backend), và **Lần 3** (Giao diện Frontend React + TypeScript + Tailwind — đủ 18 trang)
+- **Giai đoạn hiện tại:** Hoàn tất **Lần 1–4** (Kiến trúc & ERD, Database & Core Backend, Frontend 18 trang, và Quản lý File bảo mật)
 - **Thư mục mã nguồn:** `D:\projects\safco_giao_viec`
 - **Repository GitHub:** https://github.com/huythanh666/safco_task_management.git
 

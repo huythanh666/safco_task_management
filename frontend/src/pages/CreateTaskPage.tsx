@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Paperclip } from 'lucide-react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
-import { departmentsApi, tasksApi, usersApi } from '../api/endpoints';
+import { departmentsApi, filesApi, tasksApi, usersApi } from '../api/endpoints';
 import { ErrorAlert } from '../components/ui/Feedback';
 import { extractApiError, fromVnDateTimeInputToIso, toLocalDateTimeInputValue } from '../utils/format';
 
@@ -33,6 +34,7 @@ type CreateTaskForm = z.infer<typeof createTaskSchema>;
 export function CreateTaskPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const [initialFiles, setInitialFiles] = useState<File[]>([]);
 
   const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: departmentsApi.list });
   const { data: usersData } = useQuery({
@@ -61,8 +63,8 @@ export function CreateTaskPage() {
   const assignmentType = watch('assignmentType');
 
   const mutation = useMutation({
-    mutationFn: (values: CreateTaskForm) =>
-      tasksApi.create({
+    mutationFn: async (values: CreateTaskForm) => {
+      const created = await tasksApi.create({
         title: values.title,
         description: values.description || null,
         assignmentType: values.assignmentType,
@@ -71,7 +73,12 @@ export function CreateTaskPage() {
         priority: values.priority,
         startDate: fromVnDateTimeInputToIso(values.startDate),
         deadline: fromVnDateTimeInputToIso(values.deadline),
-      }),
+      });
+      if (initialFiles.length > 0) {
+        await filesApi.upload(created.id, initialFiles, { fileCategory: 'ASSIGNMENT' });
+      }
+      return created;
+    },
     onSuccess: (created) => {
       qc.invalidateQueries({ queryKey: ['tasks'] });
       qc.invalidateQueries({ queryKey: ['reports'] });
@@ -198,6 +205,24 @@ export function CreateTaskPage() {
             <input type="datetime-local" {...register('deadline')} className="input-field" />
             {errors.deadline && <p className="mt-1 text-xs text-rose-600">{errors.deadline.message}</p>}
           </div>
+        </div>
+
+        <div>
+          <label className="label-field flex items-center gap-1.5">
+            <Paperclip className="h-4 w-4 text-slate-500" />
+            Tệp đính kèm giao việc (tùy chọn)
+          </label>
+          <input
+            type="file"
+            multiple
+            onChange={(e) => setInitialFiles(e.target.files ? Array.from(e.target.files) : [])}
+            className="block w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-navy-900 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white"
+          />
+          {initialFiles.length > 0 && (
+            <p className="mt-1 text-xs text-slate-500">
+              Đã chọn {initialFiles.length} tệp: {initialFiles.map((f) => f.name).join(', ')}
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end gap-3 border-t border-slate-200 pt-4">

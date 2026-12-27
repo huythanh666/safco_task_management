@@ -7,7 +7,6 @@ import {
   GitBranch,
   History,
   MessageSquare,
-  Paperclip,
   Plus,
   RotateCcw,
   Send,
@@ -16,6 +15,7 @@ import {
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { approvalsApi, commentsApi, departmentsApi, subtasksApi, tasksApi } from '../api/endpoints';
+import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
 import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
@@ -401,35 +401,14 @@ export function TaskDetailPage() {
           </div>
 
           {/* Attachments */}
-          <div className="card p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Paperclip className="h-4 w-4 text-navy-700" />
-                <h2 className="text-base font-semibold text-slate-900">
-                  Tệp đính kèm ({task.files?.length ?? 0})
-                </h2>
-              </div>
-              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-                Upload/Download bảo mật sẽ mở khóa ở Lần 4
-              </span>
-            </div>
-            {!task.files?.length ? (
-              <p className="text-sm text-slate-500">Chưa có tệp đính kèm.</p>
-            ) : (
-              <ul className="divide-y divide-slate-100 text-sm">
-                {task.files.map((f) => (
-                  <li key={f.id} className="flex items-center justify-between py-2">
-                    <div>
-                      <div className="font-medium text-slate-800">{f.fileName}</div>
-                      <div className="text-xs text-slate-500">
-                        {f.fileCategory} • {f.uploader.fullName} • {formatVnDateTime(f.createdAt)}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <FileAttachmentsPanel
+            taskId={task.id}
+            files={task.files ?? []}
+            subtasks={task.subtasks ?? []}
+            canUpload={isActive}
+            currentUserId={user?.id}
+            isManager={isExec || isLedDept}
+          />
 
           {/* Comments */}
           <div className="card p-5 space-y-4">

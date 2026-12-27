@@ -181,6 +181,48 @@ export const commentsApi = {
   },
 };
 
+export const filesApi = {
+  listByTask: async (taskId: number, subtaskId?: number) => {
+    const res = await apiClient.get(`/tasks/${taskId}/files`, {
+      params: subtaskId ? { subtaskId } : undefined,
+    });
+    return res.data.data;
+  },
+  upload: async (
+    taskId: number,
+    files: File[],
+    options: { fileCategory: string; subtaskId?: number | null; commentId?: number | null }
+  ) => {
+    const formData = new FormData();
+    formData.append('fileCategory', options.fileCategory);
+    if (options.subtaskId) formData.append('subtaskId', String(options.subtaskId));
+    if (options.commentId) formData.append('commentId', String(options.commentId));
+    for (const f of files) {
+      formData.append('files', f);
+    }
+    const res = await apiClient.post(`/tasks/${taskId}/files`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data.data;
+  },
+  download: async (fileId: number, fileName: string) => {
+    const res = await apiClient.get(`/files/${fileId}/download`, {
+      responseType: 'blob',
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data]));
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', fileName);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  },
+  remove: async (fileId: number) => {
+    await apiClient.delete(`/files/${fileId}`);
+  },
+};
+
 export const approvalsApi = {
   list: async (params?: { status?: string; scope?: string }) => {
     const res = await apiClient.get('/approvals', { params });

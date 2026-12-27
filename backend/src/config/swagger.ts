@@ -82,6 +82,16 @@ export const swaggerDocument = {
       get: { tags: ['Subtasks'], summary: 'Danh sách công việc con', responses: { '200': { description: 'OK' } } },
       post: { tags: ['Subtasks'], summary: 'Trưởng phòng chia công việc con', responses: { '201': { description: 'Created' } } },
     },
+    '/tasks/{taskId}/files': {
+      get: { tags: ['Files'], summary: 'Danh sách tệp đính kèm của công việc', responses: { '200': { description: 'OK' } } },
+      post: { tags: ['Files'], summary: 'Tải lên nhiều tệp (kiểm tra MIME thực tế & quét mã độc)', responses: { '201': { description: 'Created' } } },
+    },
+    '/files/{id}/download': {
+      get: { tags: ['Files'], summary: 'Tải xuống tệp có xác thực & chống IDOR', responses: { '200': { description: 'Binary stream' } } },
+    },
+    '/files/{id}': {
+      delete: { tags: ['Files'], summary: 'Xóa mềm tệp đính kèm', responses: { '200': { description: 'OK' } } },
+    },
     '/tasks/{taskId}/deadline-extensions': {
       post: { tags: ['Approvals'], summary: 'Xin gia hạn deadline công việc cha', responses: { '201': { description: 'Created' } } },
     },
