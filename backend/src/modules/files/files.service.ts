@@ -12,6 +12,7 @@ import { sanitizeOriginalFileName, validateUploadedFile } from '../../utils/file
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { assertCanViewTask, canManageDepartmentTask, isExecutive } from '../tasks/task.policy';
+import { RecurringTaskService } from '../tasks/recurring.service';
 import { TasksRepository } from '../tasks/tasks.repository';
 
 export interface UploadedFilePayload {
@@ -83,9 +84,19 @@ export class FilesService {
       stored: Awaited<ReturnType<typeof storage.save>>;
     }> = [];
 
+    const recurrence = await RecurringTaskService.getRule(taskId);
+    const isRecurringWeekly = recurrence?.type === 'WEEKLY';
+
     try {
       for (const item of validated) {
-        const stored = await storage.save(item.file.buffer, item.info.extension);
+        const stored = await storage.save(item.file.buffer, item.info.extension, {
+          originalFileName: item.safeName,
+          departmentCode: task.assignedDepartment?.code ?? null,
+          taskCode: task.taskCode,
+          taskTitle: task.title,
+          fileCategory: options.fileCategory,
+          isRecurringWeekly,
+        });
         savedOnDisk.push({
           safeName: item.safeName,
           size: item.file.buffer.length,
@@ -276,6 +287,14 @@ export class FilesService {
         },
       }),
     ]);
+
+    // Move soft-deleted file safely into Google Drive archive folder (04_THUNG_RAC_LUU_TRU)
+    try {
+      const storage = getStorageProvider();
+      await storage.archiveToTrash(file.storagePath);
+    } catch (err) {
+      console.warn('[FilesService] Archive to trash skipped:', err);
+    }
 
     await AuditService.log({
       actorId: user.id,

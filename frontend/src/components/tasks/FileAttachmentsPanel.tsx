@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Download, FileText, Paperclip, Trash2, Upload } from 'lucide-react';
+import { Cloud, Download, ExternalLink, FileText, Paperclip, Trash2, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { filesApi } from '../../api/endpoints';
 import { SubtaskItem, TaskFileItem } from '../../types';
@@ -85,12 +85,23 @@ export function FileAttachmentsPanel({
 
   return (
     <div className="card p-5 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Paperclip className="h-4 w-4 text-navy-700" />
           <h2 className="text-base font-semibold text-slate-900">
             Tệp đính kèm ({files.length})
           </h2>
+          <a
+            href="https://drive.google.com/drive/folders/1Wssv0WSDXEk248GtEKazug_kDPQkuXdI"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-full border border-leaf-300 bg-leaf-50 px-2.5 py-0.5 text-[11px] font-semibold text-leaf-700 transition hover:bg-leaf-100"
+            title="Mở thư mục lưu trữ Google Drive SAFCO"
+          >
+            <Cloud className="h-3 w-3" />
+            Google Drive SAFCO
+            <ExternalLink className="h-2.5 w-2.5" />
+          </a>
         </div>
         <span className="text-xs text-slate-500">
           PDF, Office, Ảnh, Video, Nén (tối đa 25MB / 100MB)

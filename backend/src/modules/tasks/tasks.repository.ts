@@ -101,7 +101,7 @@ export class TasksRepository {
       include: {
         assignees: { select: { userId: true } },
         subtasks: { where: { deletedAt: null }, select: { id: true, assignedTo: true, status: true, deletedAt: true } },
-        assignedDepartment: { select: { id: true, name: true, leadUserId: true } },
+        assignedDepartment: { select: { id: true, code: true, name: true, leadUserId: true } },
       },
     });
   }
