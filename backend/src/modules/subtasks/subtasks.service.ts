@@ -10,6 +10,7 @@ import {
 } from '../../utils/date';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ZaloService } from '../zalo/zalo.service';
 import {
   assertCanViewTask,
   canManageDepartmentTask,
@@ -190,7 +191,20 @@ export class SubtasksService {
       deadline: input.deadline,
     });
 
-    return this.getById(user, subtaskId);
+    const createdSub = await this.getById(user, subtaskId);
+    await ZaloService.dispatchForUser({
+      userId: input.assignedTo,
+      text: ZaloService.formatTaskAssignedMessage({
+        taskCode: createdSub.subtaskCode,
+        title: createdSub.title,
+        assignerName: user.fullName,
+        priority: createdSub.priority,
+        deadline: input.deadline,
+        isSubtask: true,
+      }),
+    });
+
+    return createdSub;
   }
 
   static async update(
@@ -384,6 +398,11 @@ export class SubtasksService {
         },
         tx
       );
+    });
+
+    await ZaloService.dispatchForUser({
+      userId: subtask.reviewerId,
+      text: `SAFCO - NHÂN VIÊN NỘP KẾT QUẢ\n\n${user.fullName} đã nộp kết quả công việc con ${subtask.subtaskCode}: "${subtask.title}".\nVui lòng kiểm tra và duyệt trên hệ thống.`,
     });
 
     return this.getById(user, subtaskId);

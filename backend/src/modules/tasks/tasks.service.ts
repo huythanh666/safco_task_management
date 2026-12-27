@@ -21,6 +21,7 @@ import {
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ZaloService } from '../zalo/zalo.service';
 import {
   assertCanViewTask,
   buildTaskScopeWhere,
@@ -286,7 +287,20 @@ export class TasksService {
       deadline: input.deadline,
     });
 
-    return this.getById(user, createdId);
+    const createdTask = await this.getById(user, createdId);
+    // Non-blocking Zalo OA notification dispatch
+    await ZaloService.dispatchForUser({
+      userId: resolvedMainAssigneeId,
+      text: ZaloService.formatTaskAssignedMessage({
+        taskCode: createdTask.taskCode,
+        title: createdTask.title,
+        assignerName: user.fullName,
+        priority: createdTask.priority,
+        deadline: input.deadline,
+      }),
+    });
+
+    return createdTask;
   }
 
   static async update(
@@ -497,6 +511,11 @@ export class TasksService {
         },
         tx
       );
+    });
+
+    await ZaloService.dispatchForUser({
+      userId: task.createdBy,
+      text: `SAFCO - CHỜ PHÊ DUYỆT\n\n${user.fullName} đã nộp kết quả công việc ${task.taskCode}: "${task.title}".\nVui lòng đăng nhập hệ thống để nghiệm thu.`,
     });
 
     return this.getById(user, taskId);

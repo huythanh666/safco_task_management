@@ -336,6 +336,53 @@ export interface ReminderScheduleConfig {
   overdueDays: number[];
 }
 
+export interface ZaloConfigInfo {
+  id: number;
+  oaId: string;
+  oaName: string;
+  appId: string;
+  providerMode: 'MOCK' | 'LIVE';
+  isActive: boolean;
+  hasAccessToken: boolean;
+  hasRefreshToken: boolean;
+  hasWebhookSecret: boolean;
+  tokenExpiresAt: string | null;
+  lastSyncedAt: string | null;
+  linkedEmployeeCount: number;
+}
+
+export interface ZaloEmployeeLinkRow {
+  userId: number;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  phone: string | null;
+  zaloLink: {
+    id: number;
+    zaloUserId: string;
+    zaloDisplayName: string | null;
+    isFollowingOa: boolean;
+    lastUserInteractionAt: string | null;
+    within48hWindow: boolean;
+    linkedAt: string;
+  } | null;
+}
+
+export interface NotificationLogItem {
+  id: number;
+  channel: 'IN_APP' | 'ZALO_OA' | 'ZALO_ZBS';
+  recipientZaloUid: string | null;
+  providerName: string;
+  templateId: string | null;
+  status: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED' | 'SKIPPED';
+  externalMessageId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  recipientUser: UserMini;
+}
+
 export interface SystemSettingItem {
   id: number;
   settingKey: string;

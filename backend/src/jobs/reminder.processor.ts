@@ -9,6 +9,7 @@ import {
 import { prisma } from '../config/prisma';
 import { formatVnDateTime } from '../utils/date';
 import { NotificationsService } from '../modules/notifications/notifications.service';
+import { ZaloService } from '../modules/zalo/zalo.service';
 
 export interface ProcessReminderResult {
   reminderId: number;
@@ -167,6 +168,13 @@ export async function processReminderJob(reminderId: number): Promise<ProcessRem
           lastError: null,
         },
       });
+    });
+
+    // Non-blocking Zalo OA reminder dispatch alongside In-app notification
+    await ZaloService.dispatchForUser({
+      userId: reminder.targetUserId,
+      reminderId: reminder.id,
+      text: `${msg.subject}\n\n${msg.body}`,
     });
 
     return { reminderId, outcome: 'SENT' };

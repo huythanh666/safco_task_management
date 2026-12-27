@@ -25,6 +25,7 @@ import settingsRoutes from './modules/settings/settings.routes';
 import subtasksRoutes from './modules/subtasks/subtasks.routes';
 import tasksRoutes from './modules/tasks/tasks.routes';
 import usersRoutes from './modules/users/users.routes';
+import zaloRoutes from './modules/zalo/zalo.routes';
 
 export function createApp() {
   const app = express();
@@ -38,7 +39,14 @@ export function createApp() {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '5mb' }));
+  app.use(
+    express.json({
+      limit: '5mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
@@ -82,6 +90,7 @@ export function createApp() {
   v1.use('/reports', reportsRoutes);
   v1.use('/audit-logs', auditRoutes);
   v1.use('/settings', settingsRoutes);
+  v1.use('/', zaloRoutes);
 
   app.use('/api/v1', v1);
 

@@ -110,15 +110,19 @@ describe('Phase 5 Deadline Automation & BullMQ Reminders Tests', () => {
     const firstRun = await processReminderJob(before24.id);
     expect(firstRun.outcome).toBe('SENT');
 
-    const logRow = await prisma.notificationLog.findFirst({ where: { reminderId: before24.id } });
+    const logRow = await prisma.notificationLog.findFirst({
+      where: { reminderId: before24.id, channel: 'IN_APP' },
+    });
     expect(logRow).toBeTruthy();
     expect(logRow?.status).toBe('SENT');
+    const logsAfterFirstRun = await prisma.notificationLog.count({ where: { reminderId: before24.id } });
+    expect(logsAfterFirstRun).toBeGreaterThanOrEqual(1);
 
-    // Re-running the same job MUST be idempotent (SKIPPED, no duplicate log)
+    // Re-running the same job MUST be idempotent (SKIPPED, 0 additional logs across all channels)
     const secondRun = await processReminderJob(before24.id);
     expect(secondRun.outcome).toBe('SKIPPED');
-    const logCount = await prisma.notificationLog.count({ where: { reminderId: before24.id } });
-    expect(logCount).toBe(1);
+    const logsAfterSecondRun = await prisma.notificationLog.count({ where: { reminderId: before24.id } });
+    expect(logsAfterSecondRun).toBe(logsAfterFirstRun);
 
     // 5. Approve deadline extension -> cancels old SCHEDULED deadline reminders and schedules new ones
     const extendedDeadline = new Date(initialDeadline.getTime() + 48 * 3600 * 1000);

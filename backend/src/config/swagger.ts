@@ -123,5 +123,25 @@ export const swaggerDocument = {
     '/audit-logs': {
       get: { tags: ['Audit'], summary: 'Nhật ký kiểm toán bảo mật', responses: { '200': { description: 'OK' } } },
     },
+    '/zalo/config': {
+      get: { tags: ['Zalo OA'], summary: 'Xem cấu hình Zalo OA hiện hành', responses: { '200': { description: 'OK' } } },
+      put: { tags: ['Zalo OA'], summary: 'Cập nhật cấu hình Zalo OA (mã hóa AES-256-GCM)', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/employees': {
+      get: { tags: ['Zalo OA'], summary: 'Danh sách nhân viên & trạng thái liên kết Zalo UID', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/employees/{userId}/link': {
+      post: { tags: ['Zalo OA'], summary: 'Liên kết Zalo UID cho nhân viên', responses: { '200': { description: 'OK' } } },
+      delete: { tags: ['Zalo OA'], summary: 'Hủy liên kết Zalo UID', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/test-send': {
+      post: { tags: ['Zalo OA'], summary: 'Gửi thử thông báo qua Zalo OA (Mock/Live)', responses: { '200': { description: 'OK' } } },
+    },
+    '/zalo/logs': {
+      get: { tags: ['Zalo OA'], summary: 'Nhật ký gửi thông báo đa kênh', responses: { '200': { description: 'OK' } } },
+    },
+    '/webhooks/zalo': {
+      post: { tags: ['Zalo OA'], summary: 'Nhận sự kiện Webhook chính thức từ Zalo OA', security: [], responses: { '200': { description: 'OK' } } },
+    },
   },
 };

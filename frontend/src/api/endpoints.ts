@@ -7,6 +7,7 @@ import {
   EmployeeItem,
   HolidayItem,
   NotificationItem,
+  NotificationLogItem,
   PaginationMeta,
   PerformanceReport,
   ReminderScheduleConfig,
@@ -17,6 +18,8 @@ import {
   TaskItem,
   TaskReminderItem,
   TaskStatus,
+  ZaloConfigInfo,
+  ZaloEmployeeLinkRow,
 } from '../types';
 import { apiClient } from './client';
 
@@ -321,5 +324,43 @@ export const auditApi = {
   list: async (params?: Record<string, unknown>) => {
     const res = await apiClient.get('/audit-logs', { params });
     return { items: res.data.data as AuditLogItem[], pagination: res.data.pagination as PaginationMeta };
+  },
+};
+
+export const zaloApi = {
+  getConfig: async () => {
+    const res = await apiClient.get('/zalo/config');
+    return res.data.data as ZaloConfigInfo;
+  },
+  updateConfig: async (payload: Record<string, unknown>) => {
+    const res = await apiClient.put('/zalo/config', payload);
+    return res.data.data as ZaloConfigInfo;
+  },
+  getOAuthUrl: async () => {
+    const res = await apiClient.get('/zalo/oauth/url');
+    return res.data.data as { url: string; providerMode: string; note: string };
+  },
+  refreshToken: async () => {
+    const res = await apiClient.post('/zalo/oauth/refresh');
+    return res.data.data as ZaloConfigInfo;
+  },
+  listEmployees: async () => {
+    const res = await apiClient.get('/zalo/employees');
+    return res.data.data as ZaloEmployeeLinkRow[];
+  },
+  linkEmployee: async (userId: number, payload: { zaloUserId: string; zaloDisplayName?: string; isFollowingOa: boolean }) => {
+    const res = await apiClient.post(`/zalo/employees/${userId}/link`, payload);
+    return res.data.data;
+  },
+  unlinkEmployee: async (userId: number) => {
+    await apiClient.delete(`/zalo/employees/${userId}/link`);
+  },
+  testSend: async (payload: { userId: number; message: string; templateId?: string }) => {
+    const res = await apiClient.post('/zalo/test-send', payload);
+    return res.data.data as NotificationLogItem;
+  },
+  listLogs: async (params?: { page?: number; limit?: number; channel?: string; status?: string }) => {
+    const res = await apiClient.get('/zalo/logs', { params });
+    return { items: res.data.data as NotificationLogItem[], pagination: res.data.pagination as PaginationMeta };
   },
 };
