@@ -1,0 +1,219 @@
+import { RoleCode, UserStatus } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { prisma } from '../../config/prisma';
+import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
+import { AuditService } from '../audit/audit.service';
+import { UsersRepository } from './users.repository';
+
+function mapUser(u: NonNullable<Awaited<ReturnType<typeof UsersRepository.findById>>>) {
+  return {
+    id: u.id,
+    employeeCode: u.employeeCode,
+    fullName: u.fullName,
+    email: u.email,
+    phone: u.phone,
+    avatarUrl: u.avatarUrl,
+    status: u.status,
+    lastLoginAt: u.lastLoginAt,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+    roles: u.userRoles.map((ur) => ur.role.code),
+    departments: u.departmentMembers.map((dm) => ({
+      ...dm.department,
+      isPrimary: dm.isPrimary,
+    })),
+    ledDepartments: u.ledDepartments,
+  };
+}
+
+export class UsersService {
+  static async list(params: {
+    page: number;
+    limit: number;
+    search?: string;
+    departmentId?: number;
+    role?: RoleCode;
+    status?: UserStatus;
+  }) {
+    const { items, total } = await UsersRepository.list(params);
+    return { items: items.map(mapUser), total };
+  }
+
+  static async getById(id: number) {
+    const user = await UsersRepository.findById(id);
+    if (!user) throw new NotFoundError('Không tìm thấy nhân viên.');
+    return mapUser(user);
+  }
+
+  static async create(
+    input: {
+      employeeCode: string;
+      fullName: string;
+      email: string;
+      phone?: string | null;
+      password: string;
+      roles: RoleCode[];
+      departmentIds: number[];
+      primaryDepartmentId?: number | null;
+    },
+    actorId: number,
+    requestId?: string
+  ) {
+    const existing = await prisma.user.findFirst({
+      where: { OR: [{ email: input.email }, { employeeCode: input.employeeCode }] },
+    });
+    if (existing) {
+      throw new ConflictError('Email hoặc mã nhân viên đã tồn tại.', 'USER_ALREADY_EXISTS');
+    }
+
+    const dbRoles = await prisma.role.findMany({ where: { code: { in: input.roles } } });
+    if (dbRoles.length !== input.roles.length) {
+      throw new BadRequestError('Vai trò không hợp lệ.');
+    }
+
+    const passwordHash = await bcrypt.hash(input.password, 10);
+    const deptIds = Array.from(
+      new Set([
+        ...input.departmentIds,
+        ...(input.primaryDepartmentId ? [input.primaryDepartmentId] : []),
+      ])
+    );
+
+    const createdId = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          employeeCode: input.employeeCode,
+          fullName: input.fullName,
+          email: input.email,
+          phone: input.phone ?? null,
+          passwordHash,
+          status: UserStatus.ACTIVE,
+        },
+      });
+
+      await tx.userRole.createMany({
+        data: dbRoles.map((r) => ({ userId: user.id, roleId: r.id })),
+      });
+
+      if (deptIds.length > 0) {
+        await tx.departmentMember.createMany({
+          data: deptIds.map((departmentId, idx) => ({
+            departmentId,
+            userId: user.id,
+            isPrimary: input.primaryDepartmentId ? departmentId === input.primaryDepartmentId : idx === 0,
+          })),
+          skipDuplicates: true,
+        });
+      }
+
+      return user.id;
+    });
+
+    await AuditService.log({
+      actorId,
+      action: 'USER_CREATED',
+      resourceType: 'User',
+      resourceId: createdId,
+      requestId,
+      metadata: { employeeCode: input.employeeCode, roles: input.roles },
+    });
+
+    return this.getById(createdId);
+  }
+
+  static async update(
+    id: number,
+    input: {
+      fullName?: string;
+      phone?: string | null;
+      avatarUrl?: string | null;
+      status?: UserStatus;
+      password?: string;
+      roles?: RoleCode[];
+      departmentIds?: number[];
+      primaryDepartmentId?: number | null;
+    },
+    actorId: number,
+    requestId?: string
+  ) {
+    const existing = await UsersRepository.findById(id);
+    if (!existing) throw new NotFoundError('Không tìm thấy nhân viên.');
+
+    const passwordHash = input.password ? await bcrypt.hash(input.password, 10) : undefined;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+          ...(input.phone !== undefined ? { phone: input.phone } : {}),
+          ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
+          ...(input.status !== undefined ? { status: input.status } : {}),
+          ...(passwordHash ? { passwordHash } : {}),
+        },
+      });
+
+      if (input.roles) {
+        const dbRoles = await tx.role.findMany({ where: { code: { in: input.roles } } });
+        await tx.userRole.deleteMany({ where: { userId: id } });
+        await tx.userRole.createMany({
+          data: dbRoles.map((r) => ({ userId: id, roleId: r.id })),
+        });
+      }
+
+      if (input.departmentIds) {
+        await tx.departmentMember.deleteMany({ where: { userId: id } });
+        if (input.departmentIds.length > 0) {
+          await tx.departmentMember.createMany({
+            data: input.departmentIds.map((departmentId, idx) => ({
+              departmentId,
+              userId: id,
+              isPrimary: input.primaryDepartmentId
+                ? departmentId === input.primaryDepartmentId
+                : idx === 0,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
+    });
+
+    await AuditService.log({
+      actorId,
+      action: 'USER_UPDATED',
+      resourceType: 'User',
+      resourceId: id,
+      requestId,
+      metadata: { updatedFields: Object.keys(input) },
+    });
+
+    return this.getById(id);
+  }
+
+  static async softDelete(id: number, actorId: number, requestId?: string) {
+    if (id === actorId) {
+      throw new BadRequestError('Không thể tự xóa tài khoản đang đăng nhập.');
+    }
+    const existing = await UsersRepository.findById(id);
+    if (!existing) throw new NotFoundError('Không tìm thấy nhân viên.');
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id },
+        data: { deletedAt: new Date(), status: UserStatus.INACTIVE },
+      }),
+      prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+
+    await AuditService.log({
+      actorId,
+      action: 'USER_DELETED',
+      resourceType: 'User',
+      resourceId: id,
+      requestId,
+    });
+  }
+}

@@ -1,0 +1,40 @@
+import { RoleCode } from '@prisma/client';
+import { Router } from 'express';
+import { authenticate } from '../../middlewares/auth';
+import { requireRoles } from '../../middlewares/rbac';
+import { validate } from '../../middlewares/validate';
+import { TasksController } from './tasks.controller';
+import {
+  cancelTaskSchema,
+  createTaskSchema,
+  listTasksSchema,
+  requestRevisionSchema,
+  reviewTaskSchema,
+  submitTaskSchema,
+  updateTaskProgressSchema,
+  updateTaskSchema,
+} from './tasks.schema';
+
+const router = Router();
+
+router.get('/', authenticate, validate(listTasksSchema), TasksController.list);
+router.get('/calendar', authenticate, TasksController.calendar);
+router.get('/kanban', authenticate, TasksController.kanban);
+router.post(
+  '/',
+  authenticate,
+  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR),
+  validate(createTaskSchema),
+  TasksController.create
+);
+router.get('/:id', authenticate, TasksController.getById);
+router.patch('/:id', authenticate, validate(updateTaskSchema), TasksController.update);
+router.post('/:id/accept', authenticate, TasksController.accept);
+router.patch('/:id/progress', authenticate, validate(updateTaskProgressSchema), TasksController.updateProgress);
+router.post('/:id/submit', authenticate, validate(submitTaskSchema), TasksController.submit);
+router.post('/:id/approve', authenticate, validate(reviewTaskSchema), TasksController.approve);
+router.post('/:id/request-revision', authenticate, validate(requestRevisionSchema), TasksController.requestRevision);
+router.post('/:id/cancel', authenticate, validate(cancelTaskSchema), TasksController.cancel);
+router.get('/:id/history', authenticate, TasksController.history);
+
+export default router;

@@ -1,0 +1,721 @@
+// ============================================================================
+// SAFCO Giao Việc — Proposed Prisma Schema (Phase 1 Blueprint)
+// Target Database: MySQL 8.0 (utf8mb4)
+// Will be placed at backend/prisma/schema.prisma in Phase 2
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  LOCKED
+}
+
+enum RoleCode {
+  SUPER_ADMIN
+  DIRECTOR
+  DEPARTMENT_LEAD
+  EMPLOYEE
+}
+
+enum AssignmentType {
+  DIRECT
+  DEPARTMENT
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  NEW
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  IN_PROGRESS
+  WAITING
+  SUBMITTED
+  REVISION_REQUIRED
+  COMPLETED
+  CANCELLED
+}
+
+enum TaskAssigneeRole {
+  MAIN
+  COLLABORATOR
+  REVIEWER
+}
+
+enum StorageProviderType {
+  LOCAL
+  S3
+}
+
+enum FileCategory {
+  ASSIGNMENT
+  INSTRUCTION
+  PROGRESS
+  RESULT
+  REVIEW
+}
+
+enum FileScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  SKIPPED
+}
+
+enum TaskHistoryAction {
+  CREATED
+  UPDATED
+  ASSIGNED
+  ACCEPTED
+  STATUS_CHANGED
+  PROGRESS_UPDATED
+  DEADLINE_CHANGED
+  FILE_UPLOADED
+  FILE_DELETED
+  SUBMITTED
+  APPROVED
+  REVISION_REQUESTED
+  CANCELLED
+  COMMENTED
+  SUBTASK_CREATED
+  SUBTASK_UPDATED
+}
+
+enum ApprovalType {
+  COMPLETION
+  DEADLINE_EXTENSION
+  SUBTASK_DEADLINE_EXCEPTION
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_ACCEPTED
+  SUBTASK_ASSIGNED
+  DEADLINE_APPROACHING
+  TASK_OVERDUE
+  TASK_SUBMITTED
+  REVISION_REQUESTED
+  TASK_APPROVED
+  DEADLINE_EXTENSION_REQUESTED
+  DEADLINE_EXTENSION_APPROVED
+  DEADLINE_EXTENSION_REJECTED
+  NEW_COMMENT
+  NEW_ATTACHMENT
+}
+
+enum ReminderType {
+  ASSIGNED_IMMEDIATE
+  UNACCEPTED_2H
+  BEFORE_24H
+  BEFORE_3H
+  AT_DEADLINE
+  OVERDUE_1D
+  OVERDUE_3D
+  CUSTOM
+}
+
+enum ReminderStatus {
+  SCHEDULED
+  SENT
+  CANCELLED
+  FAILED
+}
+
+enum NotificationChannel {
+  IN_APP
+  ZALO_OA
+  ZALO_ZBS
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+  SKIPPED
+}
+
+enum ZaloProviderMode {
+  MOCK
+  LIVE
+}
+
+// ============================================================================
+// 1. USERS, ROLES, PERMISSIONS & AUTH
+// ============================================================================
+
+model User {
+  id           Int        @id @default(autoincrement())
+  employeeCode String     @unique @map("employee_code") @db.VarChar(50)
+  fullName     String     @map("full_name") @db.VarChar(150)
+  email        String     @unique @db.VarChar(191)
+  phone        String?    @db.VarChar(30)
+  passwordHash String     @map("password_hash") @db.VarChar(255)
+  avatarUrl    String?    @map("avatar_url") @db.VarChar(500)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?  @map("last_login_at") @db.DateTime(3)
+  deletedAt    DateTime?  @map("deleted_at") @db.DateTime(3)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
+
+  userRoles           UserRole[]
+  refreshTokens       RefreshToken[]
+  ledDepartments      Department[]         @relation("DepartmentLead")
+  departmentMembers   DepartmentMember[]
+  createdTasks        Task[]               @relation("TaskCreator")
+  mainAssignedTasks   Task[]               @relation("TaskMainAssignee")
+  taskAssignments     TaskAssignee[]       @relation("AssigneeUser")
+  assignedByRecords   TaskAssignee[]       @relation("AssigneeAssigner")
+  assignedSubtasks    TaskSubtask[]        @relation("SubtaskAssignee")
+  createdSubtasks     TaskSubtask[]        @relation("SubtaskAssigner")
+  reviewedSubtasks    TaskSubtask[]        @relation("SubtaskReviewer")
+  uploadedFiles       TaskFile[]
+  comments            TaskComment[]
+  historyEntries      TaskHistory[]
+  requestedApprovals  TaskApproval[]       @relation("ApprovalRequester")
+  reviewedApprovals   TaskApproval[]       @relation("ApprovalReviewer")
+  notifications       TaskNotification[]
+  reminders           TaskReminder[]
+  notificationLogs    NotificationLog[]
+  employeeZaloAccount EmployeeZaloAccount?
+  updatedSettings     SystemSetting[]
+  createdHolidays     Holiday[]
+  auditLogs           AuditLog[]
+
+  @@index([status, deletedAt])
+  @@index([fullName])
+  @@map("users")
+}
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  code        RoleCode @unique
+  name        String   @db.VarChar(100)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          Int      @id @default(autoincrement())
+  code        String   @unique @db.VarChar(100)
+  module      String   @db.VarChar(50)
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  rolePermissions RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       Int @map("role_id")
+  permissionId Int @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId     Int      @map("user_id")
+  roleId     Int      @map("role_id")
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model RefreshToken {
+  id           Int       @id @default(autoincrement())
+  userId       Int       @map("user_id")
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(128)
+  familyId     String    @map("family_id") @db.VarChar(64)
+  expiresAt    DateTime  @map("expires_at") @db.DateTime(3)
+  revokedAt    DateTime? @map("revoked_at") @db.DateTime(3)
+  replacedById Int?      @map("replaced_by_id")
+  ipAddress    String?   @map("ip_address") @db.VarChar(64)
+  userAgent    String?   @map("user_agent") @db.VarChar(500)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+// ============================================================================
+// 2. ORGANIZATIONAL STRUCTURE (DEPARTMENTS)
+// ============================================================================
+
+model Department {
+  id                 Int       @id @default(autoincrement())
+  code               String    @unique @db.VarChar(50)
+  name               String    @db.VarChar(150)
+  description        String?   @db.Text
+  parentDepartmentId Int?      @map("parent_department_id")
+  leadUserId         Int?      @map("lead_user_id")
+  isActive           Boolean   @default(true) @map("is_active")
+  deletedAt          DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  parentDepartment Department?        @relation("DepartmentHierarchy", fields: [parentDepartmentId], references: [id], onDelete: SetNull)
+  childDepartments Department[]       @relation("DepartmentHierarchy")
+  leadUser         User?              @relation("DepartmentLead", fields: [leadUserId], references: [id], onDelete: SetNull)
+  members          DepartmentMember[]
+  tasks            Task[]
+
+  @@index([leadUserId])
+  @@index([isActive, deletedAt])
+  @@map("departments")
+}
+
+model DepartmentMember {
+  id           Int      @id @default(autoincrement())
+  departmentId Int      @map("department_id")
+  userId       Int      @map("user_id")
+  isPrimary    Boolean  @default(false) @map("is_primary")
+  joinedAt     DateTime @default(now()) @map("joined_at") @db.DateTime(3)
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([departmentId, userId])
+  @@index([userId])
+  @@map("department_members")
+}
+
+// ============================================================================
+// 3. TASKS & SUBTASKS
+// ============================================================================
+
+model Task {
+  id                   Int            @id @default(autoincrement())
+  taskCode             String         @unique @map("task_code") @db.VarChar(40)
+  title                String         @db.VarChar(255)
+  description          String?        @db.LongText
+  assignmentType       AssignmentType @map("assignment_type")
+  createdBy            Int            @map("created_by")
+  assignedDepartmentId Int?           @map("assigned_department_id")
+  mainAssigneeId       Int            @map("main_assignee_id")
+  priority             TaskPriority   @default(MEDIUM)
+  startDate            DateTime       @map("start_date") @db.DateTime(3)
+  originalDeadline     DateTime       @map("original_deadline") @db.DateTime(3)
+  currentDeadline      DateTime       @map("current_deadline") @db.DateTime(3)
+  status               TaskStatus     @default(PENDING_ACCEPTANCE)
+  progressPercent      Int            @default(0) @map("progress_percent")
+  submissionNote       String?        @map("submission_note") @db.Text
+  version              Int            @default(1)
+  acceptedAt           DateTime?      @map("accepted_at") @db.DateTime(3)
+  submittedAt          DateTime?      @map("submitted_at") @db.DateTime(3)
+  completedAt          DateTime?      @map("completed_at") @db.DateTime(3)
+  cancelledAt          DateTime?      @map("cancelled_at") @db.DateTime(3)
+  deletedAt            DateTime?      @map("deleted_at") @db.DateTime(3)
+  createdAt            DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
+
+  creator            User               @relation("TaskCreator", fields: [createdBy], references: [id])
+  assignedDepartment Department?        @relation(fields: [assignedDepartmentId], references: [id])
+  mainAssignee       User               @relation("TaskMainAssignee", fields: [mainAssigneeId], references: [id])
+  assignees          TaskAssignee[]
+  subtasks           TaskSubtask[]
+  files              TaskFile[]
+  comments           TaskComment[]
+  history            TaskHistory[]
+  approvals          TaskApproval[]
+  notifications      TaskNotification[]
+  reminders          TaskReminder[]
+
+  @@index([status, currentDeadline])
+  @@index([assignedDepartmentId, status, deletedAt])
+  @@index([mainAssigneeId, status, deletedAt])
+  @@index([createdBy, createdAt])
+  @@index([priority, status])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  id           Int              @id @default(autoincrement())
+  taskId       Int              @map("task_id")
+  userId       Int              @map("user_id")
+  assigneeRole TaskAssigneeRole @default(MAIN) @map("assignee_role")
+  assignedBy   Int              @map("assigned_by")
+  acceptedAt   DateTime?        @map("accepted_at") @db.DateTime(3)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+
+  task     Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user     User @relation("AssigneeUser", fields: [userId], references: [id])
+  assigner User @relation("AssigneeAssigner", fields: [assignedBy], references: [id])
+
+  @@unique([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+model TaskSubtask {
+  id               Int          @id @default(autoincrement())
+  parentTaskId     Int          @map("parent_task_id")
+  subtaskCode      String       @unique @map("subtask_code") @db.VarChar(50)
+  title            String       @db.VarChar(255)
+  description      String?      @db.LongText
+  assignedTo       Int          @map("assigned_to")
+  assignedBy       Int          @map("assigned_by")
+  reviewerId       Int          @map("reviewer_id")
+  priority         TaskPriority @default(MEDIUM)
+  startDate        DateTime     @map("start_date") @db.DateTime(3)
+  originalDeadline DateTime     @map("original_deadline") @db.DateTime(3)
+  currentDeadline  DateTime     @map("current_deadline") @db.DateTime(3)
+  status           TaskStatus   @default(PENDING_ACCEPTANCE)
+  progressPercent  Int          @default(0) @map("progress_percent")
+  submissionNote   String?      @map("submission_note") @db.Text
+  reviewComment    String?      @map("review_comment") @db.Text
+  version          Int          @default(1)
+  acceptedAt       DateTime?    @map("accepted_at") @db.DateTime(3)
+  submittedAt      DateTime?    @map("submitted_at") @db.DateTime(3)
+  completedAt      DateTime?    @map("completed_at") @db.DateTime(3)
+  deletedAt        DateTime?    @map("deleted_at") @db.DateTime(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+
+  parentTask    Task               @relation(fields: [parentTaskId], references: [id], onDelete: Cascade)
+  assignee      User               @relation("SubtaskAssignee", fields: [assignedTo], references: [id])
+  assigner      User               @relation("SubtaskAssigner", fields: [assignedBy], references: [id])
+  reviewer      User               @relation("SubtaskReviewer", fields: [reviewerId], references: [id])
+  files         TaskFile[]
+  comments      TaskComment[]
+  history       TaskHistory[]
+  approvals     TaskApproval[]
+  notifications TaskNotification[]
+  reminders     TaskReminder[]
+
+  @@index([parentTaskId, status, deletedAt])
+  @@index([assignedTo, status, currentDeadline])
+  @@index([reviewerId, status])
+  @@map("task_subtasks")
+}
+
+// ============================================================================
+// 4. FILES, COMMENTS, HISTORY & APPROVALS
+// ============================================================================
+
+model TaskFile {
+  id              Int                 @id @default(autoincrement())
+  taskId          Int                 @map("task_id")
+  subtaskId       Int?                @map("subtask_id")
+  commentId       Int?                @map("comment_id")
+  uploadedBy      Int                 @map("uploaded_by")
+  fileName        String              @map("file_name") @db.VarChar(255)
+  storedName      String              @unique @map("stored_name") @db.VarChar(255)
+  storageProvider StorageProviderType @default(LOCAL) @map("storage_provider")
+  storagePath     String              @map("storage_path") @db.VarChar(500)
+  fileUrl         String              @map("file_url") @db.VarChar(500)
+  fileSize        BigInt              @map("file_size")
+  mimeType        String              @map("mime_type") @db.VarChar(150)
+  sha256Hash      String?             @map("sha256_hash") @db.VarChar(64)
+  scanStatus      FileScanStatus      @default(SKIPPED) @map("scan_status")
+  fileCategory    FileCategory        @map("file_category")
+  deletedAt       DateTime?           @map("deleted_at") @db.DateTime(3)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+
+  task     Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  subtask  TaskSubtask? @relation(fields: [subtaskId], references: [id], onDelete: SetNull)
+  comment  TaskComment? @relation(fields: [commentId], references: [id], onDelete: SetNull)
+  uploader User         @relation(fields: [uploadedBy], references: [id])
+
+  @@index([taskId, subtaskId, deletedAt])
+  @@index([uploadedBy])
+  @@map("task_files")
+}
+
+model TaskComment {
+  id               Int       @id @default(autoincrement())
+  taskId           Int       @map("task_id")
+  subtaskId        Int?      @map("subtask_id")
+  parentCommentId  Int?      @map("parent_comment_id")
+  authorId         Int       @map("author_id")
+  content          String    @db.Text
+  mentionedUserIds Json?     @map("mentioned_user_ids")
+  isEdited         Boolean   @default(false) @map("is_edited")
+  deletedAt        DateTime? @map("deleted_at") @db.DateTime(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  task          Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  subtask       TaskSubtask?  @relation(fields: [subtaskId], references: [id], onDelete: SetNull)
+  parentComment TaskComment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: SetNull)
+  replies       TaskComment[] @relation("CommentReplies")
+  author        User          @relation(fields: [authorId], references: [id])
+  attachments   TaskFile[]
+
+  @@index([taskId, subtaskId, createdAt])
+  @@index([parentCommentId])
+  @@map("task_comments")
+}
+
+model TaskHistory {
+  id         Int               @id @default(autoincrement())
+  taskId     Int               @map("task_id")
+  subtaskId  Int?              @map("subtask_id")
+  actorId    Int?              @map("actor_id")
+  actionType TaskHistoryAction @map("action_type")
+  fieldName  String?           @map("field_name") @db.VarChar(100)
+  oldValue   Json?             @map("old_value")
+  newValue   Json?             @map("new_value")
+  note       String?           @db.Text
+  createdAt  DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+
+  task    Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  subtask TaskSubtask? @relation(fields: [subtaskId], references: [id], onDelete: SetNull)
+  actor   User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@index([subtaskId, createdAt])
+  @@map("task_history")
+}
+
+model TaskApproval {
+  id                        Int            @id @default(autoincrement())
+  taskId                    Int            @map("task_id")
+  subtaskId                 Int?           @map("subtask_id")
+  approvalType              ApprovalType   @map("approval_type")
+  requestedBy               Int            @map("requested_by")
+  reviewerId                Int            @map("reviewer_id")
+  status                    ApprovalStatus @default(PENDING)
+  previousDeadline          DateTime?      @map("previous_deadline") @db.DateTime(3)
+  requestedDeadline         DateTime?      @map("requested_deadline") @db.DateTime(3)
+  reason                    String?        @db.Text
+  reviewerComment           String?        @map("reviewer_comment") @db.Text
+  escalatedParentApprovalId Int?           @map("escalated_parent_approval_id")
+  decidedAt                 DateTime?      @map("decided_at") @db.DateTime(3)
+  createdAt                 DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt                 DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
+
+  task                    Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  subtask                 TaskSubtask?   @relation(fields: [subtaskId], references: [id], onDelete: SetNull)
+  requester               User           @relation("ApprovalRequester", fields: [requestedBy], references: [id])
+  reviewer                User           @relation("ApprovalReviewer", fields: [reviewerId], references: [id])
+  escalatedParentApproval TaskApproval?  @relation("ApprovalEscalation", fields: [escalatedParentApprovalId], references: [id], onDelete: SetNull)
+  childEscalations        TaskApproval[] @relation("ApprovalEscalation")
+
+  @@index([reviewerId, status, createdAt])
+  @@index([taskId, approvalType, status])
+  @@index([subtaskId, status])
+  @@map("task_approvals")
+}
+
+// ============================================================================
+// 5. NOTIFICATIONS, REMINDERS & ZALO OA
+// ============================================================================
+
+model TaskNotification {
+  id        Int              @id @default(autoincrement())
+  userId    Int              @map("user_id")
+  taskId    Int?             @map("task_id")
+  subtaskId Int?             @map("subtask_id")
+  type      NotificationType
+  title     String           @db.VarChar(255)
+  body      String           @db.Text
+  linkUrl   String?          @map("link_url") @db.VarChar(500)
+  isRead    Boolean          @default(false) @map("is_read")
+  readAt    DateTime?        @map("read_at") @db.DateTime(3)
+  createdAt DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+
+  user    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task    Task?             @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  subtask TaskSubtask?      @relation(fields: [subtaskId], references: [id], onDelete: SetNull)
+  logs    NotificationLog[]
+
+  @@index([userId, isRead, createdAt])
+  @@index([taskId])
+  @@map("task_notifications")
+}
+
+model TaskReminder {
+  id           Int            @id @default(autoincrement())
+  taskId       Int            @map("task_id")
+  subtaskId    Int?           @map("subtask_id")
+  targetUserId Int            @map("target_user_id")
+  reminderType ReminderType   @map("reminder_type")
+  scheduledAt  DateTime       @map("scheduled_at") @db.DateTime(3)
+  bullmqJobId  String?        @map("bullmq_job_id") @db.VarChar(128)
+  dedupeKey    String         @unique @map("dedupe_key") @db.VarChar(191)
+  status       ReminderStatus @default(SCHEDULED)
+  sentAt       DateTime?      @map("sent_at") @db.DateTime(3)
+  cancelledAt  DateTime?      @map("cancelled_at") @db.DateTime(3)
+  retryCount   Int            @default(0) @map("retry_count")
+  lastError    String?        @map("last_error") @db.Text
+  createdAt    DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
+
+  task       Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  subtask    TaskSubtask?      @relation(fields: [subtaskId], references: [id], onDelete: SetNull)
+  targetUser User              @relation(fields: [targetUserId], references: [id])
+  logs       NotificationLog[]
+
+  @@index([status, scheduledAt])
+  @@index([taskId, status])
+  @@index([subtaskId, status])
+  @@map("task_reminders")
+}
+
+model NotificationLog {
+  id                Int                 @id @default(autoincrement())
+  reminderId        Int?                @map("reminder_id")
+  notificationId    Int?                @map("notification_id")
+  channel           NotificationChannel
+  recipientUserId   Int                 @map("recipient_user_id")
+  recipientZaloUid  String?             @map("recipient_zalo_uid") @db.VarChar(128)
+  providerName      String              @map("provider_name") @db.VarChar(50)
+  templateId        String?             @map("template_id") @db.VarChar(100)
+  payloadJson       Json?               @map("payload_json")
+  status            DeliveryStatus      @default(QUEUED)
+  externalMessageId String?             @map("external_message_id") @db.VarChar(150)
+  errorCode         String?             @map("error_code") @db.VarChar(50)
+  errorMessage      String?             @map("error_message") @db.Text
+  attemptCount      Int                 @default(0) @map("attempt_count")
+  sentAt            DateTime?           @map("sent_at") @db.DateTime(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.DateTime(3)
+
+  reminder      TaskReminder?     @relation(fields: [reminderId], references: [id], onDelete: SetNull)
+  notification  TaskNotification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+  recipientUser User              @relation(fields: [recipientUserId], references: [id])
+
+  @@index([status, channel, createdAt])
+  @@index([recipientUserId, createdAt])
+  @@map("notification_logs")
+}
+
+model ZaloAccount {
+  id                     Int              @id @default(autoincrement())
+  oaId                   String           @unique @map("oa_id") @db.VarChar(100)
+  oaName                 String           @map("oa_name") @db.VarChar(150)
+  appId                  String           @map("app_id") @db.VarChar(100)
+  encryptedAccessToken   String?          @map("encrypted_access_token") @db.Text
+  encryptedRefreshToken  String?          @map("encrypted_refresh_token") @db.Text
+  tokenExpiresAt         DateTime?        @map("token_expires_at") @db.DateTime(3)
+  encryptedWebhookSecret String?          @map("encrypted_webhook_secret") @db.Text
+  providerMode           ZaloProviderMode @default(MOCK) @map("provider_mode")
+  isActive               Boolean          @default(true) @map("is_active")
+  lastSyncedAt           DateTime?        @map("last_synced_at") @db.DateTime(3)
+  createdAt              DateTime         @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
+
+  employeeLinks EmployeeZaloAccount[]
+
+  @@map("zalo_accounts")
+}
+
+model EmployeeZaloAccount {
+  id                    Int       @id @default(autoincrement())
+  userId                Int       @unique @map("user_id")
+  zaloAccountId         Int       @map("zalo_account_id")
+  zaloUserId            String    @map("zalo_user_id") @db.VarChar(128)
+  zaloDisplayName       String?   @map("zalo_display_name") @db.VarChar(150)
+  isFollowingOa         Boolean   @default(true) @map("is_following_oa")
+  lastUserInteractionAt DateTime? @map("last_user_interaction_at") @db.DateTime(3)
+  linkedAt              DateTime  @default(now()) @map("linked_at") @db.DateTime(3)
+  verifiedAt            DateTime? @map("verified_at") @db.DateTime(3)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  zaloAccount ZaloAccount @relation(fields: [zaloAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([zaloAccountId, zaloUserId])
+  @@index([zaloUserId])
+  @@map("employee_zalo_accounts")
+}
+
+// ============================================================================
+// 6. SYSTEM SETTINGS, HOLIDAYS & AUDIT LOGS
+// ============================================================================
+
+model SystemSetting {
+  id           Int      @id @default(autoincrement())
+  settingKey   String   @unique @map("setting_key") @db.VarChar(100)
+  settingValue Json     @map("setting_value")
+  category     String   @db.VarChar(50)
+  description  String?  @db.VarChar(255)
+  updatedBy    Int?     @map("updated_by")
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  updater User? @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@map("system_settings")
+}
+
+model Holiday {
+  id          Int      @id @default(autoincrement())
+  holidayDate DateTime @unique @map("holiday_date") @db.Date
+  name        String   @db.VarChar(150)
+  isRecurring Boolean  @default(false) @map("is_recurring")
+  createdBy   Int?     @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  creator User? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+
+  @@map("holidays")
+}
+
+model AuditLog {
+  id           BigInt   @id @default(autoincrement())
+  actorId      Int?     @map("actor_id")
+  action       String   @db.VarChar(100)
+  resourceType String   @map("resource_type") @db.VarChar(60)
+  resourceId   String?  @map("resource_id") @db.VarChar(64)
+  ipAddress    String?  @map("ip_address") @db.VarChar(64)
+  userAgent    String?  @map("user_agent") @db.VarChar(500)
+  requestId    String?  @map("request_id") @db.VarChar(64)
+  metadataJson Json?    @map("metadata_json")
+  createdAt    DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([resourceType, resourceId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

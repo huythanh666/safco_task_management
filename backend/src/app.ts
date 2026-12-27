@@ -1,0 +1,101 @@
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import swaggerUi from 'swagger-ui-express';
+import { env } from './config/env';
+import { prisma } from './config/prisma';
+import { swaggerDocument } from './config/swagger';
+import { errorHandler } from './middlewares/errorHandler';
+import { apiRateLimiter } from './middlewares/rateLimiter';
+import { requestIdMiddleware } from './middlewares/requestId';
+
+import approvalsRoutes from './modules/approvals/approvals.routes';
+import auditRoutes from './modules/audit/audit.routes';
+import authRoutes from './modules/auth/auth.routes';
+import commentsRoutes from './modules/comments/comments.routes';
+import deadlinesRoutes from './modules/deadlines/deadlines.routes';
+import departmentsRoutes from './modules/departments/departments.routes';
+import notificationsRoutes from './modules/notifications/notifications.routes';
+import reportsRoutes from './modules/reports/reports.routes';
+import rolesRoutes from './modules/roles/roles.routes';
+import settingsRoutes from './modules/settings/settings.routes';
+import subtasksRoutes from './modules/subtasks/subtasks.routes';
+import tasksRoutes from './modules/tasks/tasks.routes';
+import usersRoutes from './modules/users/users.routes';
+
+export function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(requestIdMiddleware);
+  app.use(helmet());
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true }));
+  app.use(cookieParser());
+
+  if (env.NODE_ENV !== 'test') {
+    app.use(morgan('dev'));
+  }
+
+  // Healthcheck
+  app.get('/health', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.status(200).json({
+        success: true,
+        status: 'ok',
+        service: 'safco-giao-viec-backend',
+        timezone: env.APP_TIMEZONE,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({ success: false, status: 'degraded', db: 'unreachable' });
+    }
+  });
+
+  // Swagger API Docs
+  app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+
+  // API v1 Routes
+  const v1 = express.Router();
+  v1.use(apiRateLimiter);
+  v1.use('/auth', authRoutes);
+  v1.use('/users', usersRoutes);
+  v1.use('/departments', departmentsRoutes);
+  v1.use('/', rolesRoutes);
+  v1.use('/tasks', tasksRoutes);
+  v1.use('/', subtasksRoutes);
+  v1.use('/', commentsRoutes);
+  v1.use('/', approvalsRoutes);
+  v1.use('/', deadlinesRoutes);
+  v1.use('/notifications', notificationsRoutes);
+  v1.use('/reports', reportsRoutes);
+  v1.use('/audit-logs', auditRoutes);
+  v1.use('/settings', settingsRoutes);
+
+  app.use('/api/v1', v1);
+
+  // 404 handler
+  app.use((_req, res) => {
+    res.status(404).json({
+      success: false,
+      error: {
+        code: 'ROUTE_NOT_FOUND',
+        message: 'Không tìm thấy đường dẫn API yêu cầu.',
+      },
+      meta: { requestId: res.locals.requestId },
+    });
+  });
+
+  app.use(errorHandler);
+
+  return app;
+}

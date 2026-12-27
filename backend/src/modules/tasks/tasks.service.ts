@@ -1,0 +1,720 @@
+import {
+  AssignmentType,
+  NotificationType,
+  Prisma,
+  TaskAssigneeRole,
+  TaskHistoryAction,
+  TaskPriority,
+  TaskStatus,
+} from '@prisma/client';
+import { prisma } from '../../config/prisma';
+import { AuthUser } from '../../middlewares/auth';
+import {
+  computeDeadlineState,
+  computeIsAtRisk,
+  computeIsOverdue,
+  formatVnDateTime,
+  getVnDayBoundsUtc,
+} from '../../utils/date';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import {
+  assertCanViewTask,
+  buildTaskScopeWhere,
+  canApproveParentTask,
+  canWorkOnTask,
+  isExecutive,
+} from './task.policy';
+import { TasksRepository } from './tasks.repository';
+
+function enrichTask<T extends { startDate: Date; currentDeadline: Date; status: TaskStatus; progressPercent: number }>(
+  task: T
+) {
+  return {
+    ...task,
+    isOverdue: computeIsOverdue(task.currentDeadline, task.status),
+    deadlineState: computeDeadlineState(task.currentDeadline, task.status),
+    isAtRisk: computeIsAtRisk(task.startDate, task.currentDeadline, task.progressPercent, task.status),
+  };
+}
+
+export class TasksService {
+  static async list(
+    user: AuthUser,
+    filters: {
+      page: number;
+      limit: number;
+      status?: TaskStatus;
+      priority?: TaskPriority;
+      assignmentType?: AssignmentType;
+      departmentId?: number;
+      assigneeId?: number;
+      deadlineState?: 'DUE_TODAY' | 'DUE_24H' | 'DUE_3D' | 'OVERDUE' | 'AT_RISK';
+      fromDate?: string;
+      toDate?: string;
+      search?: string;
+      sortBy: 'createdAt' | 'currentDeadline' | 'priority' | 'progressPercent' | 'updatedAt';
+      sortOrder: 'asc' | 'desc';
+    }
+  ) {
+    const scopeWhere = buildTaskScopeWhere(user);
+    const andConditions: Prisma.TaskWhereInput[] = [scopeWhere];
+
+    if (filters.status) andConditions.push({ status: filters.status });
+    if (filters.priority) andConditions.push({ priority: filters.priority });
+    if (filters.assignmentType) andConditions.push({ assignmentType: filters.assignmentType });
+    if (filters.departmentId) andConditions.push({ assignedDepartmentId: filters.departmentId });
+    if (filters.assigneeId) {
+      andConditions.push({
+        OR: [
+          { mainAssigneeId: filters.assigneeId },
+          { assignees: { some: { userId: filters.assigneeId } } },
+        ],
+      });
+    }
+    if (filters.search) {
+      andConditions.push({
+        OR: [
+          { title: { contains: filters.search } },
+          { taskCode: { contains: filters.search } },
+          { description: { contains: filters.search } },
+        ],
+      });
+    }
+    if (filters.fromDate || filters.toDate) {
+      andConditions.push({
+        currentDeadline: {
+          ...(filters.fromDate ? { gte: new Date(filters.fromDate) } : {}),
+          ...(filters.toDate ? { lte: new Date(filters.toDate) } : {}),
+        },
+      });
+    }
+
+    const now = new Date();
+    const activeStatuses: TaskStatus[] = [
+      TaskStatus.NEW,
+      TaskStatus.PENDING_ACCEPTANCE,
+      TaskStatus.ACCEPTED,
+      TaskStatus.IN_PROGRESS,
+      TaskStatus.WAITING,
+      TaskStatus.SUBMITTED,
+      TaskStatus.REVISION_REQUIRED,
+    ];
+
+    if (filters.deadlineState === 'OVERDUE') {
+      andConditions.push({ status: { in: activeStatuses }, currentDeadline: { lt: now } });
+    } else if (filters.deadlineState === 'DUE_TODAY') {
+      const { startUtc, endUtc } = getVnDayBoundsUtc(now);
+      andConditions.push({ status: { in: activeStatuses }, currentDeadline: { gte: startUtc, lte: endUtc } });
+    } else if (filters.deadlineState === 'DUE_24H') {
+      andConditions.push({
+        status: { in: activeStatuses },
+        currentDeadline: { gte: now, lte: new Date(now.getTime() + 24 * 60 * 60 * 1000) },
+      });
+    } else if (filters.deadlineState === 'DUE_3D') {
+      andConditions.push({
+        status: { in: activeStatuses },
+        currentDeadline: { gte: now, lte: new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000) },
+      });
+    }
+
+    const where: Prisma.TaskWhereInput = { AND: andConditions };
+    const [items, total] = await TasksRepository.findMany(
+      where,
+      { [filters.sortBy]: filters.sortOrder },
+      (filters.page - 1) * filters.limit,
+      filters.limit
+    );
+
+    let enriched = items.map(enrichTask);
+    if (filters.deadlineState === 'AT_RISK') {
+      enriched = enriched.filter((t) => t.isAtRisk);
+    }
+
+    return { items: enriched, total: filters.deadlineState === 'AT_RISK' ? enriched.length : total };
+  }
+
+  static async getById(user: AuthUser, taskId: number) {
+    const task = await TasksRepository.findByIdDetailed(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+    assertCanViewTask(user, task);
+
+    const enrichedSubtasks = task.subtasks.map((s) => ({
+      ...s,
+      isOverdue: computeIsOverdue(s.currentDeadline, s.status),
+      deadlineState: computeDeadlineState(s.currentDeadline, s.status),
+      isAtRisk: computeIsAtRisk(s.startDate, s.currentDeadline, s.progressPercent, s.status),
+    }));
+
+    return {
+      ...enrichTask(task),
+      subtasks: enrichedSubtasks,
+    };
+  }
+
+  static async create(
+    user: AuthUser,
+    input: {
+      title: string;
+      description?: string | null;
+      assignmentType: AssignmentType;
+      assignedDepartmentId?: number | null;
+      mainAssigneeId?: number | null;
+      collaboratorIds: number[];
+      priority: TaskPriority;
+      startDate?: Date;
+      deadline: Date;
+    },
+    requestId?: string
+  ) {
+    let resolvedMainAssigneeId: number;
+    let resolvedDepartmentId: number | null = input.assignedDepartmentId ?? null;
+
+    if (input.assignmentType === AssignmentType.DEPARTMENT) {
+      const dept = await prisma.department.findFirst({
+        where: { id: input.assignedDepartmentId!, deletedAt: null, isActive: true },
+      });
+      if (!dept) throw new BadRequestError('Phòng ban phụ trách không tồn tại hoặc đã ngừng hoạt động.');
+      if (!dept.leadUserId) {
+        throw new BadRequestError('Phòng ban chưa có Trưởng phòng phụ trách. Vui lòng gán Trưởng phòng trước.');
+      }
+      resolvedMainAssigneeId = dept.leadUserId;
+      resolvedDepartmentId = dept.id;
+    } else {
+      const assignee = await prisma.user.findFirst({
+        where: { id: input.mainAssigneeId!, deletedAt: null, status: 'ACTIVE' },
+        include: { departmentMembers: { where: { isPrimary: true }, take: 1 } },
+      });
+      if (!assignee) throw new BadRequestError('Nhân viên được giao việc không tồn tại hoặc đang bị khóa.');
+      resolvedMainAssigneeId = assignee.id;
+      if (!resolvedDepartmentId && assignee.departmentMembers[0]) {
+        resolvedDepartmentId = assignee.departmentMembers[0].departmentId;
+      }
+    }
+
+    const startDate = input.startDate ?? new Date();
+    const collaboratorIds = Array.from(new Set(input.collaboratorIds)).filter(
+      (id) => id !== resolvedMainAssigneeId
+    );
+
+    const createdId = await prisma.$transaction(async (tx) => {
+      const taskCode = await TasksRepository.generateNextTaskCode(tx);
+
+      const task = await tx.task.create({
+        data: {
+          taskCode,
+          title: input.title,
+          description: input.description ?? null,
+          assignmentType: input.assignmentType,
+          createdBy: user.id,
+          assignedDepartmentId: resolvedDepartmentId,
+          mainAssigneeId: resolvedMainAssigneeId,
+          priority: input.priority,
+          startDate,
+          originalDeadline: input.deadline,
+          currentDeadline: input.deadline,
+          status: TaskStatus.PENDING_ACCEPTANCE,
+          progressPercent: 0,
+        },
+      });
+
+      const assigneeRows = [
+        {
+          taskId: task.id,
+          userId: resolvedMainAssigneeId,
+          assigneeRole: TaskAssigneeRole.MAIN,
+          assignedBy: user.id,
+        },
+        ...collaboratorIds.map((uid) => ({
+          taskId: task.id,
+          userId: uid,
+          assigneeRole: TaskAssigneeRole.COLLABORATOR,
+          assignedBy: user.id,
+        })),
+      ];
+
+      await tx.taskAssignee.createMany({ data: assigneeRows, skipDuplicates: true });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId: task.id,
+          actorId: user.id,
+          actionType: TaskHistoryAction.CREATED,
+          newValue: {
+            taskCode,
+            assignmentType: input.assignmentType,
+            mainAssigneeId: resolvedMainAssigneeId,
+            assignedDepartmentId: resolvedDepartmentId,
+            priority: input.priority,
+            deadline: input.deadline.toISOString(),
+          },
+          note: `Tạo và giao công việc ${taskCode}`,
+        },
+      });
+
+      const notifyUserIds = Array.from(new Set([resolvedMainAssigneeId, ...collaboratorIds]));
+      await NotificationsService.createMany(
+        notifyUserIds.map((uid) => ({
+          userId: uid,
+          taskId: task.id,
+          type: NotificationType.TASK_ASSIGNED,
+          title: `Công việc mới: ${task.taskCode}`,
+          body: `${user.fullName} đã giao công việc "${task.title}" (Hạn: ${formatVnDateTime(input.deadline)}).`,
+        })),
+        tx
+      );
+
+      return task.id;
+    });
+
+    await AuditService.log({
+      actorId: user.id,
+      action: 'TASK_CREATED',
+      resourceType: 'Task',
+      resourceId: createdId,
+      requestId,
+      metadata: { assignmentType: input.assignmentType, mainAssigneeId: resolvedMainAssigneeId },
+    });
+
+    return this.getById(user, createdId);
+  }
+
+  static async update(
+    user: AuthUser,
+    taskId: number,
+    input: { title?: string; description?: string | null; priority?: TaskPriority; startDate?: Date; version?: number }
+  ) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!isExecutive(user) && task.createdBy !== user.id) {
+      throw new ForbiddenError('Chỉ Ban Giám Đốc hoặc người giao việc mới được sửa thông tin chung của công việc.');
+    }
+
+    if (input.version && task.version !== input.version) {
+      throw new ConflictError('Công việc vừa được người khác cập nhật. Vui lòng tải lại dữ liệu.', 'VERSION_CONFLICT');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.priority !== undefined ? { priority: input.priority } : {}),
+          ...(input.startDate !== undefined ? { startDate: input.startDate } : {}),
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.UPDATED,
+          oldValue: { title: task.title, priority: task.priority },
+          newValue: { title: input.title ?? task.title, priority: input.priority ?? task.priority },
+          note: 'Cập nhật thông tin công việc',
+        },
+      });
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async accept(user: AuthUser, taskId: number) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!canWorkOnTask(user, task)) {
+      throw new ForbiddenError('Chỉ người phụ trách công việc mới được xác nhận tiếp nhận.');
+    }
+
+    if (task.status !== TaskStatus.PENDING_ACCEPTANCE && task.status !== TaskStatus.NEW) {
+      throw new BadRequestError(`Không thể xác nhận tiếp nhận khi công việc đang ở trạng thái ${task.status}.`);
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      await tx.task.update({
+        where: { id: taskId },
+        data: { status: TaskStatus.ACCEPTED, acceptedAt: now, version: { increment: 1 } },
+      });
+
+      await tx.taskAssignee.updateMany({
+        where: { taskId, userId: user.id },
+        data: { acceptedAt: now },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.ACCEPTED,
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: TaskStatus.ACCEPTED,
+          note: `${user.fullName} đã xác nhận tiếp nhận công việc`,
+        },
+      });
+
+      if (task.createdBy !== user.id) {
+        await NotificationsService.create(
+          {
+            userId: task.createdBy,
+            taskId,
+            type: NotificationType.TASK_ACCEPTED,
+            title: `Đã tiếp nhận: ${task.taskCode}`,
+            body: `${user.fullName} đã xác nhận tiếp nhận công việc "${task.title}".`,
+          },
+          tx
+        );
+      }
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async updateProgress(
+    user: AuthUser,
+    taskId: number,
+    input: { progressPercent: number; status?: 'IN_PROGRESS' | 'WAITING'; note?: string; version?: number }
+  ) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!canWorkOnTask(user, task)) {
+      throw new ForbiddenError('Bạn không có quyền cập nhật tiến độ công việc này.');
+    }
+
+    if (task.status === TaskStatus.COMPLETED || task.status === TaskStatus.CANCELLED) {
+      throw new BadRequestError('Không thể cập nhật tiến độ cho công việc đã hoàn thành hoặc đã hủy.');
+    }
+
+    if (input.version && task.version !== input.version) {
+      throw new ConflictError('Phiên bản dữ liệu đã thay đổi. Vui lòng tải lại.', 'VERSION_CONFLICT');
+    }
+
+    const nextStatus =
+      input.status ??
+      (task.status === TaskStatus.PENDING_ACCEPTANCE ||
+      task.status === TaskStatus.NEW ||
+      task.status === TaskStatus.ACCEPTED ||
+      task.status === TaskStatus.REVISION_REQUIRED
+        ? TaskStatus.IN_PROGRESS
+        : task.status);
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          progressPercent: input.progressPercent,
+          status: nextStatus,
+          ...(task.acceptedAt ? {} : { acceptedAt: new Date() }),
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.PROGRESS_UPDATED,
+          fieldName: 'progressPercent',
+          oldValue: { progressPercent: task.progressPercent, status: task.status },
+          newValue: { progressPercent: input.progressPercent, status: nextStatus },
+          note: input.note ?? `Cập nhật tiến độ lên ${input.progressPercent}%`,
+        },
+      });
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async submit(user: AuthUser, taskId: number, input: { submissionNote: string; version?: number }) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!canWorkOnTask(user, task)) {
+      throw new ForbiddenError('Bạn không có quyền nộp kết quả công việc này.');
+    }
+
+    if (task.status === TaskStatus.COMPLETED || task.status === TaskStatus.CANCELLED) {
+      throw new BadRequestError('Công việc đã đóng, không thể nộp kết quả.');
+    }
+
+    if (input.version && task.version !== input.version) {
+      throw new ConflictError('Phiên bản dữ liệu đã thay đổi. Vui lòng tải lại.', 'VERSION_CONFLICT');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: TaskStatus.SUBMITTED,
+          progressPercent: 100,
+          submissionNote: input.submissionNote,
+          submittedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.SUBMITTED,
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: TaskStatus.SUBMITTED,
+          note: input.submissionNote,
+        },
+      });
+
+      await NotificationsService.create(
+        {
+          userId: task.createdBy,
+          taskId,
+          type: NotificationType.TASK_SUBMITTED,
+          title: `Chờ phê duyệt: ${task.taskCode}`,
+          body: `${user.fullName} đã nộp kết quả công việc "${task.title}".`,
+        },
+        tx
+      );
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async approve(user: AuthUser, taskId: number, comment?: string) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!canApproveParentTask(user, task)) {
+      throw new ForbiddenError('Chỉ Ban Giám Đốc hoặc người có thẩm quyền duyệt mới được phê duyệt hoàn thành.');
+    }
+
+    if (task.status !== TaskStatus.SUBMITTED) {
+      throw new BadRequestError('Chỉ có thể phê duyệt công việc đang ở trạng thái Đã nộp (SUBMITTED).');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: TaskStatus.COMPLETED,
+          progressPercent: 100,
+          completedAt: now,
+          version: { increment: 1 },
+        },
+      });
+
+      // Cancel any pending reminders when completed
+      await tx.taskReminder.updateMany({
+        where: { taskId, status: 'SCHEDULED' },
+        data: { status: 'CANCELLED', cancelledAt: now },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.APPROVED,
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: TaskStatus.COMPLETED,
+          note: comment ?? 'Đã phê duyệt hoàn thành công việc',
+        },
+      });
+
+      await NotificationsService.create(
+        {
+          userId: task.mainAssigneeId,
+          taskId,
+          type: NotificationType.TASK_APPROVED,
+          title: `Đã phê duyệt hoàn thành: ${task.taskCode}`,
+          body: `${user.fullName} đã phê duyệt hoàn thành công việc "${task.title}".`,
+        },
+        tx
+      );
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async requestRevision(user: AuthUser, taskId: number, comment: string) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!canApproveParentTask(user, task)) {
+      throw new ForbiddenError('Bạn không có quyền yêu cầu chỉnh sửa công việc này.');
+    }
+
+    if (task.status !== TaskStatus.SUBMITTED) {
+      throw new BadRequestError('Chỉ có thể yêu cầu chỉnh sửa khi công việc đang ở trạng thái SUBMITTED.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: TaskStatus.REVISION_REQUIRED,
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.REVISION_REQUESTED,
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: TaskStatus.REVISION_REQUIRED,
+          note: comment,
+        },
+      });
+
+      await NotificationsService.create(
+        {
+          userId: task.mainAssigneeId,
+          taskId,
+          type: NotificationType.REVISION_REQUESTED,
+          title: `Yêu cầu chỉnh sửa: ${task.taskCode}`,
+          body: `${user.fullName} yêu cầu làm lại công việc "${task.title}": ${comment}`,
+        },
+        tx
+      );
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async cancel(user: AuthUser, taskId: number, reason: string) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!isExecutive(user) && task.createdBy !== user.id) {
+      throw new ForbiddenError('Chỉ Ban Giám Đốc hoặc người giao việc mới được hủy công việc.');
+    }
+
+    if (task.status === TaskStatus.COMPLETED || task.status === TaskStatus.CANCELLED) {
+      throw new BadRequestError('Công việc đã hoàn thành hoặc đã hủy trước đó.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      await tx.task.update({
+        where: { id: taskId },
+        data: { status: TaskStatus.CANCELLED, cancelledAt: now, version: { increment: 1 } },
+      });
+
+      await tx.taskReminder.updateMany({
+        where: { taskId, status: 'SCHEDULED' },
+        data: { status: 'CANCELLED', cancelledAt: now },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.CANCELLED,
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: TaskStatus.CANCELLED,
+          note: reason,
+        },
+      });
+    });
+
+    return this.getById(user, taskId);
+  }
+
+  static async getHistory(user: AuthUser, taskId: number) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+    assertCanViewTask(user, task);
+
+    return prisma.taskHistory.findMany({
+      where: { taskId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        actor: { select: { id: true, employeeCode: true, fullName: true, email: true } },
+      },
+    });
+  }
+
+  static async getCalendar(user: AuthUser, fromDate?: string, toDate?: string) {
+    const scopeWhere = buildTaskScopeWhere(user);
+    const where: Prisma.TaskWhereInput = {
+      AND: [
+        scopeWhere,
+        ...(fromDate || toDate
+          ? [
+              {
+                currentDeadline: {
+                  ...(fromDate ? { gte: new Date(fromDate) } : {}),
+                  ...(toDate ? { lte: new Date(toDate) } : {}),
+                },
+              },
+            ]
+          : []),
+      ],
+    };
+
+    const tasks = await prisma.task.findMany({
+      where,
+      select: {
+        id: true,
+        taskCode: true,
+        title: true,
+        priority: true,
+        status: true,
+        startDate: true,
+        currentDeadline: true,
+        progressPercent: true,
+        mainAssignee: { select: { id: true, fullName: true } },
+        assignedDepartment: { select: { id: true, name: true } },
+      },
+      orderBy: { currentDeadline: 'asc' },
+    });
+
+    return tasks.map(enrichTask);
+  }
+
+  static async getKanban(user: AuthUser, departmentId?: number) {
+    const scopeWhere = buildTaskScopeWhere(user);
+    const where: Prisma.TaskWhereInput = {
+      AND: [scopeWhere, ...(departmentId ? [{ assignedDepartmentId: departmentId }] : [])],
+    };
+
+    const tasks = await prisma.task.findMany({
+      where,
+      include: {
+        mainAssignee: { select: { id: true, fullName: true, avatarUrl: true } },
+        assignedDepartment: { select: { id: true, code: true, name: true } },
+        _count: { select: { subtasks: { where: { deletedAt: null } }, files: { where: { deletedAt: null } } } },
+      },
+      orderBy: [{ priority: 'desc' }, { currentDeadline: 'asc' }],
+    });
+
+    const columns: Record<TaskStatus, ReturnType<typeof enrichTask>[]> = {
+      NEW: [],
+      PENDING_ACCEPTANCE: [],
+      ACCEPTED: [],
+      IN_PROGRESS: [],
+      WAITING: [],
+      SUBMITTED: [],
+      REVISION_REQUIRED: [],
+      COMPLETED: [],
+      CANCELLED: [],
+    };
+
+    for (const t of tasks) {
+      columns[t.status].push(enrichTask(t));
+    }
+    return columns;
+  }
+}
