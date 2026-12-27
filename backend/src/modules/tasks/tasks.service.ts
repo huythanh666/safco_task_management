@@ -27,6 +27,7 @@ import {
   notifyManagersOfBorrowedEmployee,
   resolveAssignmentAndBorrow,
 } from './borrow.helper';
+import { RecurringTaskService, TaskRecurrenceRule } from './recurring.service';
 import {
   assertCanViewTask,
   buildTaskScopeWhere,
@@ -135,7 +136,11 @@ export class TasksService {
       filters.limit
     );
 
-    let enriched = items.map(enrichTask);
+    const recurrenceMap = await RecurringTaskService.getRuleMapForTaskIds(items.map((t) => t.id));
+    let enriched = items.map((t) => ({
+      ...enrichTask(t),
+      recurrence: recurrenceMap.get(t.id) ?? null,
+    }));
     if (filters.deadlineState === 'AT_RISK') {
       enriched = enriched.filter((t) => t.isAtRisk);
     }
@@ -148,6 +153,8 @@ export class TasksService {
     if (!task) throw new NotFoundError('Không tìm thấy công việc.');
     assertCanViewTask(user, task);
 
+    const [recurrence] = await Promise.all([RecurringTaskService.getRule(taskId)]);
+
     const enrichedSubtasks = task.subtasks.map((s) => ({
       ...s,
       isOverdue: computeIsOverdue(s.currentDeadline, s.status),
@@ -157,6 +164,7 @@ export class TasksService {
 
     return {
       ...enrichTask(task),
+      recurrence,
       subtasks: enrichedSubtasks,
     };
   }
@@ -174,6 +182,11 @@ export class TasksService {
       startDate?: Date;
       deadline: Date;
       confirmBorrow?: boolean;
+      recurrence?: {
+        type: 'ONE_TIME' | 'WEEKLY';
+        weekdays?: number[];
+        endDate?: string | null;
+      };
     },
     requestId?: string
   ) {
@@ -330,6 +343,26 @@ export class TasksService {
       assignedAt: new Date(),
       deadline: input.deadline,
     });
+
+    if (input.recurrence?.type === 'WEEKLY') {
+      await RecurringTaskService.saveRuleForTask({
+        taskId: createdId,
+        actorId: user.id,
+        weekdays: input.recurrence.weekdays ?? [],
+        startDate,
+        deadline: input.deadline,
+        endDate: input.recurrence.endDate ?? null,
+        snapshot: {
+          title: input.title,
+          description: input.description ?? null,
+          assignmentType: input.assignmentType,
+          assignedDepartmentId: resolvedDepartmentId,
+          mainAssigneeId: resolvedMainAssigneeId,
+          priority: input.priority,
+          createdBy: user.id,
+        },
+      });
+    }
 
     const createdTask = await this.getById(user, createdId);
     // Non-blocking Zalo Bot notification dispatch
@@ -651,7 +684,7 @@ export class TasksService {
 
     await ZaloService.dispatchForUser({
       userId: task.createdBy,
-      text: `SAFCO - CHỜ PHÊ DUYỆT\n\n${user.fullName} đã nộp kết quả công việc ${task.taskCode}: "${task.title}".\nVui lòng đăng nhập hệ thống để nghiệm thu.`,
+      text: `SAFCO - NHÂN VIÊN ĐÃ HOÀN THÀNH CÔNG VIỆC\n\nNhân viên ${user.fullName} đã hoàn thành xong công việc bạn giao.\nMã việc: ${task.taskCode}\nNội dung: ${task.title}\nBáo cáo kết quả: ${input.submissionNote}\n\nVui lòng đăng nhập hệ thống SAFCO Giao Việc để kiểm tra và nghiệm thu.`,
     });
 
     return this.getById(user, taskId);
@@ -713,7 +746,150 @@ export class TasksService {
 
     await ReminderScheduler.cancelReminders({ taskId });
 
-    return this.getById(user, taskId);
+    const approvedTask = await this.getById(user, taskId);
+
+    // Notify Assigner (người giao việc) via Zalo Bot that employee's task is officially completed!
+    await ZaloService.dispatchForUser({
+      userId: task.createdBy,
+      text: `SAFCO - THÔNG BÁO HOÀN THÀNH CÔNG VIỆC\n\nNhân viên ${approvedTask.mainAssignee.fullName} đã hoàn thành xong công việc ${approvedTask.taskCode}: "${approvedTask.title}" bạn giao.\nTrạng thái: Hoàn thành (100%)\nNgười nghiệm thu: ${user.fullName}`,
+    });
+
+    // Also confirm approval to the assignee
+    if (task.mainAssigneeId !== task.createdBy) {
+      await ZaloService.dispatchForUser({
+        userId: task.mainAssigneeId,
+        text: `SAFCO - ĐÃ PHÊ DUYỆT HOÀN THÀNH\n\nCông việc ${approvedTask.taskCode}: "${approvedTask.title}" của bạn đã được ${user.fullName} phê duyệt hoàn thành (100%).`,
+      });
+    }
+
+    return approvedTask;
+  }
+
+  static async updateRecurrence(
+    user: AuthUser,
+    taskId: number,
+    input: { isActive?: boolean; weekdays?: number[]; endDate?: string | null }
+  ) {
+    return RecurringTaskService.updateRule(user, taskId, input);
+  }
+
+  static async spawnNextRecurringInstance(rule: TaskRecurrenceRule): Promise<{ taskId: number; taskCode: string }> {
+    const startUtc = rule.nextRunAt ? new Date(rule.nextRunAt) : new Date();
+    const deadlineUtc = new Date(startUtc.getTime() + Math.max(30, rule.durationMinutes) * 60 * 1000);
+
+    const creator = await prisma.user.findUnique({
+      where: { id: rule.snapshot.createdBy },
+      select: { id: true, fullName: true },
+    });
+    const assignerName = creator?.fullName ?? 'Hệ thống SAFCO';
+
+    let deptNotifyManagerIds: number[] = [];
+    if (rule.snapshot.assignmentType === AssignmentType.DEPARTMENT && rule.snapshot.assignedDepartmentId) {
+      const dept = await prisma.department.findFirst({
+        where: { id: rule.snapshot.assignedDepartmentId, deletedAt: null },
+        include: {
+          members: {
+            where: { user: { deletedAt: null, status: 'ACTIVE', hierarchyLevel: 'S' } },
+            select: { userId: true },
+          },
+        },
+      });
+      if (dept) {
+        deptNotifyManagerIds = Array.from(
+          new Set([...(dept.leadUserId ? [dept.leadUserId] : []), ...dept.members.map((m) => m.userId)])
+        );
+      }
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const taskCode = await TasksRepository.generateNextTaskCode(tx);
+      const task = await tx.task.create({
+        data: {
+          taskCode,
+          title: rule.snapshot.title,
+          description: rule.snapshot.description,
+          assignmentType: rule.snapshot.assignmentType,
+          createdBy: rule.snapshot.createdBy,
+          assignedDepartmentId: rule.snapshot.assignedDepartmentId,
+          mainAssigneeId: rule.snapshot.mainAssigneeId,
+          priority: rule.snapshot.priority,
+          startDate: startUtc,
+          originalDeadline: deadlineUtc,
+          currentDeadline: deadlineUtc,
+          status: TaskStatus.PENDING_ACCEPTANCE,
+          progressPercent: 0,
+        },
+      });
+
+      await tx.taskAssignee.create({
+        data: {
+          taskId: task.id,
+          userId: rule.snapshot.mainAssigneeId,
+          assigneeRole: TaskAssigneeRole.MAIN,
+          assignedBy: rule.snapshot.createdBy,
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId: task.id,
+          actorId: rule.snapshot.createdBy,
+          actionType: TaskHistoryAction.CREATED,
+          note: `Tự động khởi tạo theo lịch định kỳ hằng tuần từ công việc gốc #${rule.taskId}`,
+        },
+      });
+
+      const recipients = Array.from(new Set([rule.snapshot.mainAssigneeId, ...deptNotifyManagerIds])).filter(
+        (id) => id !== rule.snapshot.createdBy
+      );
+      await NotificationsService.createMany(
+        recipients.map((uid) => ({
+          userId: uid,
+          taskId: task.id,
+          type: NotificationType.TASK_ASSIGNED,
+          title: `Công việc định kỳ hằng tuần: ${taskCode}`,
+          body: `${assignerName} giao công việc định kỳ "${task.title}" (Hạn: ${formatVnDateTime(deadlineUtc)}).`,
+        })),
+        tx
+      );
+
+      return { id: task.id, taskCode, title: task.title, priority: task.priority, recipients };
+    });
+
+    await ReminderScheduler.scheduleForTask({
+      taskId: created.id,
+      targetUserId: rule.snapshot.mainAssigneeId,
+      assignedAt: new Date(),
+      deadline: deadlineUtc,
+    });
+
+    for (const uid of created.recipients) {
+      await ZaloService.dispatchForUser({
+        userId: uid,
+        text: `SAFCO - CÔNG VIỆC ĐỊNH KỲ HẰNG TUẦN\n\n${ZaloService.formatTaskAssignedMessage({
+          taskCode: created.taskCode,
+          title: created.title,
+          assignerName,
+          priority: created.priority,
+          deadline: deadlineUtc,
+        })}`,
+      });
+    }
+
+    await RecurringTaskService.markRuleTriggered(rule, startUtc);
+    return { taskId: created.id, taskCode: created.taskCode };
+  }
+
+  static async triggerRecurrenceNow(user: AuthUser, taskId: number) {
+    const rule = await RecurringTaskService.getRule(taskId);
+    if (!rule || rule.type !== 'WEEKLY') {
+      throw new NotFoundError('Công việc này không có lịch định kỳ hằng tuần.');
+    }
+    if (!isExecutive(user) && rule.snapshot.createdBy !== user.id) {
+      throw new ForbiddenError('Chỉ người giao việc hoặc Ban điều hành mới được khởi tạo kỳ lặp tiếp theo.');
+    }
+    const spawned = await this.spawnNextRecurringInstance(rule);
+    return this.getById(user, spawned.taskId);
   }
 
   static async requestRevision(user: AuthUser, taskId: number, comment: string) {

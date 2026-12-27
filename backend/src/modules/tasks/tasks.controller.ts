@@ -125,6 +125,24 @@ export class TasksController {
     }
   }
 
+  static async updateRecurrence(req: Request, res: Response, next: NextFunction) {
+    try {
+      const rule = await TasksService.updateRecurrence(req.user!, Number(req.params.id), req.body);
+      return sendSuccess(res, rule);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async triggerRecurrence(req: Request, res: Response, next: NextFunction) {
+    try {
+      const task = await TasksService.triggerRecurrenceNow(req.user!, Number(req.params.id));
+      return sendSuccess(res, task, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async history(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await TasksService.getHistory(req.user!, Number(req.params.id));

@@ -81,8 +81,18 @@ export async function processReminderJob(reminderId: number): Promise<ProcessRem
   const reminder = await prisma.taskReminder.findUnique({
     where: { id: reminderId },
     include: {
-      task: true,
-      subtask: true,
+      task: {
+        include: {
+          creator: { select: { id: true, fullName: true } },
+          mainAssignee: { select: { id: true, fullName: true } },
+        },
+      },
+      subtask: {
+        include: {
+          assigner: { select: { id: true, fullName: true } },
+          assignee: { select: { id: true, fullName: true } },
+        },
+      },
     },
   });
 
@@ -123,10 +133,23 @@ export async function processReminderJob(reminderId: number): Promise<ProcessRem
   const code = reminder.subtask ? reminder.subtask.subtaskCode : reminder.task.taskCode;
   const title = reminder.subtask ? reminder.subtask.title : reminder.task.title;
   const deadline = reminder.subtask ? reminder.subtask.currentDeadline : reminder.task.currentDeadline;
+  const progress = reminder.subtask ? reminder.subtask.progressPercent : reminder.task.progressPercent;
+  const assignerId = reminder.subtask ? reminder.subtask.assignedBy : reminder.task.createdBy;
+  const assignerName = reminder.subtask ? reminder.subtask.assigner.fullName : reminder.task.creator.fullName;
+  const assigneeName = reminder.subtask ? reminder.subtask.assignee.fullName : reminder.task.mainAssignee.fullName;
+  const isOverdueMilestone =
+    reminder.reminderType === ReminderType.AT_DEADLINE ||
+    reminder.reminderType === ReminderType.OVERDUE_1D ||
+    reminder.reminderType === ReminderType.OVERDUE_3D;
   const msg = buildReminderMessage(reminder.reminderType, code, title, deadline, targetStatus);
 
   try {
     const now = new Date();
+    const formattedDeadline = formatVnDateTime(deadline);
+    const shouldNotifyAssigner = isOverdueMilestone && assignerId !== reminder.targetUserId;
+    const assignerOverdueSubject = `CẢNH BÁO QUÁ HẠN (VIỆC ĐÃ GIAO): ${code}`;
+    const assignerOverdueBody = `Công việc "${title}" bạn giao cho ${assigneeName} đã quá hạn hoàn thành (Hạn: ${formattedDeadline}, Tiến độ hiện tại: ${progress}%). Vui lòng kiểm tra và đôn đốc nhân sự xử lý.`;
+
     await prisma.$transaction(async (tx) => {
       const notification = await NotificationsService.create(
         {
@@ -140,6 +163,21 @@ export async function processReminderJob(reminderId: number): Promise<ProcessRem
         },
         tx
       );
+
+      if (shouldNotifyAssigner) {
+        await NotificationsService.create(
+          {
+            userId: assignerId,
+            taskId: reminder.taskId,
+            subtaskId: reminder.subtaskId,
+            type: NotificationType.TASK_OVERDUE,
+            title: assignerOverdueSubject,
+            body: assignerOverdueBody,
+            linkUrl: `/tasks/${reminder.taskId}`,
+          },
+          tx
+        );
+      }
 
       await tx.notificationLog.create({
         data: {
@@ -170,12 +208,25 @@ export async function processReminderJob(reminderId: number): Promise<ProcessRem
       });
     });
 
-    // Non-blocking Zalo OA reminder dispatch alongside In-app notification
+    // Non-blocking Zalo Bot dispatch to Assignee
+    const assigneeZaloText = isOverdueMilestone
+      ? `SAFCO - CẢNH BÁO QUÁ HẠN DEADLINE\n\nCông việc ${code}: "${title}" đã quá hạn hoàn thành.\nNgười giao: ${assignerName}\nHạn hoàn thành: ${formattedDeadline}\nTiến độ hiện tại: ${progress}%\n\nVui lòng khẩn trương xử lý hoặc gửi yêu cầu gia hạn trên hệ thống.`
+      : `${msg.subject}\n\n${msg.body}`;
+
     await ZaloService.dispatchForUser({
       userId: reminder.targetUserId,
       reminderId: reminder.id,
-      text: `${msg.subject}\n\n${msg.body}`,
+      text: assigneeZaloText,
     });
+
+    // When task/subtask is OVERDUE, ALSO notify the Assigner (người giao việc) via Zalo Bot!
+    if (shouldNotifyAssigner) {
+      await ZaloService.dispatchForUser({
+        userId: assignerId,
+        reminderId: reminder.id,
+        text: `SAFCO - NHẮC NHỞ CÔNG VIỆC QUÁ HẠN\n\nCông việc ${code}: "${title}" bạn giao cho nhân sự ${assigneeName} đã quá hạn hoàn thành.\nHạn hoàn thành: ${formattedDeadline}\nTiến độ hiện tại: ${progress}%\n\nVui lòng đăng nhập hệ thống SAFCO Giao Việc để kiểm tra và đôn đốc.`,
+      });
+    }
 
     return { reminderId, outcome: 'SENT' };
   } catch (err) {

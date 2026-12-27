@@ -135,6 +135,14 @@ export const tasksApi = {
     const res = await apiClient.post(`/tasks/${id}/cancel`, { reason });
     return res.data.data as TaskItem;
   },
+  updateRecurrence: async (id: number, payload: { isActive?: boolean; weekdays?: number[]; endDate?: string | null }) => {
+    const res = await apiClient.patch(`/tasks/${id}/recurrence`, payload);
+    return res.data.data;
+  },
+  triggerRecurrence: async (id: number) => {
+    const res = await apiClient.post(`/tasks/${id}/recurrence/trigger`);
+    return res.data.data as TaskItem;
+  },
   calendar: async (params?: { fromDate?: string; toDate?: string }) => {
     const res = await apiClient.get('/tasks/calendar', { params });
     return res.data.data as TaskItem[];

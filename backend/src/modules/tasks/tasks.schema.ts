@@ -32,6 +32,13 @@ export const createTaskSchema = z.object({
       startDate: z.coerce.date().optional(),
       deadline: z.coerce.date(),
       confirmBorrow: z.boolean().optional().default(false),
+      recurrence: z
+        .object({
+          type: z.enum(['ONE_TIME', 'WEEKLY']).default('ONE_TIME'),
+          weekdays: z.array(z.number().int().min(0).max(6)).optional().default([]),
+          endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+        })
+        .optional(),
     })
     .superRefine((data, ctx) => {
       if (data.assignmentType === AssignmentType.DIRECT && !data.mainAssigneeId) {
@@ -113,5 +120,14 @@ export const declineTaskSchema = z.object({
   params: z.object({ id: z.coerce.number().int().positive() }),
   body: z.object({
     reason: z.string().min(5, 'Vui lòng nhập lý do từ chối tối thiểu 5 ký tự.').max(2000),
+  }),
+});
+
+export const updateRecurrenceSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({
+    isActive: z.boolean().optional(),
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1).optional(),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   }),
 });

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { PlusCircle, RotateCcw, Search } from 'lucide-react';
+import { PlusCircle, Repeat, RotateCcw, Search } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { departmentsApi, tasksApi } from '../api/endpoints';
@@ -225,6 +225,12 @@ export function TaskListPage() {
                       </Link>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         <span className="font-mono">{t.taskCode}</span>
+                        {t.recurrence?.type === 'WEEKLY' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-leaf-50 px-2 py-0.5 text-[11px] font-semibold text-leaf-700">
+                            <Repeat className="h-3 w-3" />
+                            Định kỳ hằng tuần
+                          </span>
+                        )}
                         {t._count && t._count.subtasks > 0 && (
                           <span>• {t._count.subtasks} việc con</span>
                         )}

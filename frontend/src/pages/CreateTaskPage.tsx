@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Clock, Paperclip, UserCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CalendarDays, Clock, Paperclip, Repeat, UserCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -13,10 +13,12 @@ import { BorrowConfirmDetails } from '../types';
 import {
   extractApiError,
   extractApiErrorInfo,
+  formatWeekdaysSummary,
   fromVnDateTimeInputToIso,
   HIERARCHY_LABELS,
   HIERARCHY_RANK,
   toLocalDateTimeInputValue,
+  WEEKDAY_OPTIONS,
 } from '../utils/format';
 
 const createTaskSchema = z
@@ -64,6 +66,12 @@ export function CreateTaskPage() {
   const qc = useQueryClient();
 
   const [initialFiles, setInitialFiles] = useState<File[]>([]);
+  const [recurrenceType, setRecurrenceType] = useState<'ONE_TIME' | 'WEEKLY'>('ONE_TIME');
+  const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>(() => {
+    const vnDow = new Date(Date.now() + 7 * 3600 * 1000).getUTCDay();
+    return [vnDow];
+  });
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState<string>('');
   const [borrowPrompt, setBorrowPrompt] = useState<{
     values: CreateTaskForm;
     details: BorrowConfirmDetails;
@@ -134,6 +142,14 @@ export function CreateTaskPage() {
         startDate: fromVnDateTimeInputToIso(values.startDate),
         deadline: fromVnDateTimeInputToIso(values.deadline),
         confirmBorrow,
+        recurrence:
+          recurrenceType === 'WEEKLY'
+            ? {
+                type: 'WEEKLY',
+                weekdays: recurrenceWeekdays.length > 0 ? recurrenceWeekdays : [1],
+                endDate: recurrenceEndDate || null,
+              }
+            : { type: 'ONE_TIME', weekdays: [], endDate: null },
       });
       if (initialFiles.length > 0) {
         await filesApi.upload(created.id, initialFiles, { fileCategory: 'ASSIGNMENT' });
@@ -305,6 +321,105 @@ export function CreateTaskPage() {
               {preset.label}
             </button>
           ))}
+        </div>
+
+        {/* Tần suất thực hiện (Phát sinh theo đợt vs Định kỳ hằng tuần) */}
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <label className="label-field mb-0 flex items-center gap-1.5">
+            <Repeat className="h-4 w-4 text-navy-700" />
+            Tần suất thực hiện
+          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setRecurrenceType('ONE_TIME')}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                recurrenceType === 'ONE_TIME'
+                  ? 'border-navy-600 bg-white ring-1 ring-navy-600/20'
+                  : 'border-slate-200 bg-white/60 hover:border-navy-300'
+              }`}
+            >
+              <CalendarDays className={`mt-0.5 h-4 w-4 shrink-0 ${recurrenceType === 'ONE_TIME' ? 'text-navy-700' : 'text-slate-400'}`} />
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Thực hiện theo đợt (Không lặp lại)</div>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  Công việc phát sinh cụ thể, thực hiện trọn gói theo đúng thời hạn đã thiết lập
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setRecurrenceType('WEEKLY')}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                recurrenceType === 'WEEKLY'
+                  ? 'border-leaf-600 bg-leaf-50/50 ring-1 ring-leaf-500/30'
+                  : 'border-slate-200 bg-white/60 hover:border-navy-300'
+              }`}
+            >
+              <Repeat className={`mt-0.5 h-4 w-4 shrink-0 ${recurrenceType === 'WEEKLY' ? 'text-leaf-700' : 'text-slate-400'}`} />
+              <div>
+                <div className="text-sm font-semibold text-slate-900">Định kỳ hằng tuần</div>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  Tự động tạo và giao lại công việc theo các ngày cố định mỗi tuần kèm thông báo Zalo
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {recurrenceType === 'WEEKLY' && (
+            <div className="mt-3 space-y-3 rounded-xl border border-leaf-200 bg-white p-3.5">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                  Chọn các ngày lặp lại trong tuần *
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {WEEKDAY_OPTIONS.map((d) => {
+                    const active = recurrenceWeekdays.includes(d.value);
+                    return (
+                      <button
+                        key={d.value}
+                        type="button"
+                        onClick={() => {
+                          setRecurrenceWeekdays((prev) => {
+                            if (prev.includes(d.value)) {
+                              return prev.length > 1 ? prev.filter((x) => x !== d.value) : prev;
+                            }
+                            return [...prev, d.value];
+                          });
+                        }}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? 'border-navy-700 bg-navy-700 text-white shadow-xs'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-navy-300'
+                        }`}
+                      >
+                        {d.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    Ngày kết thúc chu kỳ (tùy chọn)
+                  </label>
+                  <input
+                    type="date"
+                    value={recurrenceEndDate}
+                    onChange={(e) => setRecurrenceEndDate(e.target.value)}
+                    className="input-field text-xs"
+                  />
+                </div>
+                <div className="rounded-lg bg-navy-50/70 px-3 py-2 text-xs text-navy-900">
+                  <span className="font-semibold">Chu kỳ áp dụng:</span> Hằng tuần vào{' '}
+                  <strong>{formatWeekdaysSummary(recurrenceWeekdays)}</strong>
+                  {recurrenceEndDate ? ` (đến hết ${recurrenceEndDate})` : ' (duy trì đến khi tạm dừng)'}.
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div>

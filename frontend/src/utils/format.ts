@@ -23,6 +23,22 @@ export const HIERARCHY_COLORS: Record<HierarchyLevel, string> = {
 
 export const DECLINE_PREFIX = '[TỪ CHỐI TIẾP NHẬN]';
 
+export const WEEKDAY_OPTIONS: Array<{ value: number; short: string; full: string }> = [
+  { value: 1, short: 'T2', full: 'Thứ 2' },
+  { value: 2, short: 'T3', full: 'Thứ 3' },
+  { value: 3, short: 'T4', full: 'Thứ 4' },
+  { value: 4, short: 'T5', full: 'Thứ 5' },
+  { value: 5, short: 'T6', full: 'Thứ 6' },
+  { value: 6, short: 'T7', full: 'Thứ 7' },
+  { value: 0, short: 'CN', full: 'Chủ nhật' },
+];
+
+export function formatWeekdaysSummary(weekdays: number[]): string {
+  const map = new Map(WEEKDAY_OPTIONS.map((w) => [w.value, w.full]));
+  const ordered = WEEKDAY_OPTIONS.filter((w) => weekdays.includes(w.value)).map((w) => map.get(w.value));
+  return ordered.length ? ordered.join(', ') : 'Chưa chọn ngày';
+}
+
 export function extractDeclineReason(submissionNote?: string | null): string | null {
   if (!submissionNote || !submissionNote.startsWith(DECLINE_PREFIX)) return null;
   return submissionNote.slice(DECLINE_PREFIX.length).trim();

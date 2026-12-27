@@ -8,14 +8,17 @@ import {
   GitBranch,
   History,
   MessageSquare,
+  PauseCircle,
+  PlayCircle,
   Plus,
+  Repeat,
   RotateCcw,
   Send,
   UserCheck,
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { approvalsApi, commentsApi, deadlinesApi, departmentsApi, subtasksApi, tasksApi, usersApi } from '../api/endpoints';
 import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
@@ -29,6 +32,7 @@ import {
   extractApiErrorInfo,
   extractDeclineReason,
   formatVnDateTime,
+  formatWeekdaysSummary,
   fromVnDateTimeInputToIso,
   HIERARCHY_RANK,
   toLocalDateTimeInputValue,
@@ -36,6 +40,7 @@ import {
 
 export function TaskDetailPage() {
   const { id } = useParams();
+  const navigate = useNavigate();
   const taskId = Number(id);
   const { user, hasAnyRole } = useAuth();
   const qc = useQueryClient();
@@ -252,6 +257,21 @@ export function TaskDetailPage() {
     onError: (e) => setActionError(extractApiError(e)),
   });
 
+  const toggleRecurrenceMut = useMutation({
+    mutationFn: (nextActive: boolean) => tasksApi.updateRecurrence(taskId, { isActive: nextActive }),
+    onSuccess: refreshAll,
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const triggerRecurrenceMut = useMutation({
+    mutationFn: () => tasksApi.triggerRecurrence(taskId),
+    onSuccess: (spawned) => {
+      refreshAll();
+      navigate(`/tasks/${spawned.id}`);
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
   const subtaskActionMut = useMutation({
     mutationFn: async (args: { type: 'accept' | 'submit' | 'approve' | 'revise'; subtask: SubtaskItem }) => {
       if (args.type === 'accept') return subtasksApi.accept(args.subtask.id);
@@ -290,6 +310,12 @@ export function TaskDetailPage() {
             <span className="font-mono text-xs font-semibold text-slate-500">{task.taskCode}</span>
             <StatusBadge status={task.status} submissionNote={task.submissionNote} />
             <PriorityBadge priority={task.priority} />
+            {task.recurrence?.type === 'WEEKLY' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-leaf-300 bg-leaf-50 px-2.5 py-0.5 text-xs font-semibold text-leaf-700">
+                <Repeat className="h-3 w-3" />
+                Định kỳ hằng tuần
+              </span>
+            )}
             <OverdueBadge isOverdue={task.isOverdue} isAtRisk={task.isAtRisk} />
           </div>
           <h1 className="text-2xl font-bold text-slate-900">{task.title}</h1>
@@ -563,6 +589,76 @@ export function TaskDetailPage() {
               </span>
             </div>
           </div>
+
+          {/* Weekly Recurrence Card */}
+          {task.recurrence?.type === 'WEEKLY' && (
+            <div className="card p-5 space-y-3 border-leaf-200 bg-leaf-50/30">
+              <div className="flex items-center justify-between">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-navy-800">
+                  <Repeat className="h-4 w-4 text-leaf-600" />
+                  Lịch định kỳ hằng tuần
+                </h2>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                    task.recurrence.isActive
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  {task.recurrence.isActive ? 'Đang hoạt động' : 'Đang tạm dừng'}
+                </span>
+              </div>
+              <div className="space-y-1.5 text-xs text-slate-700">
+                <div>
+                  <span className="text-slate-500">Ngày lặp:</span>{' '}
+                  <strong className="text-slate-900">{formatWeekdaysSummary(task.recurrence.weekdays)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Giờ khởi tạo:</span>{' '}
+                  <strong className="text-slate-900">{task.recurrence.startTimeVn} (Giờ VN)</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Kỳ kế tiếp dự kiến:</span>{' '}
+                  <strong className="text-navy-800">{formatVnDateTime(task.recurrence.nextRunAt)}</strong>
+                </div>
+                <div>
+                  <span className="text-slate-500">Số kỳ đã tự động tạo:</span>{' '}
+                  <strong>{task.recurrence.generatedCount}</strong>
+                </div>
+              </div>
+              {(isExec || task.createdBy === user?.id) && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={toggleRecurrenceMut.isPending}
+                    onClick={() => toggleRecurrenceMut.mutate(!task.recurrence!.isActive)}
+                    className="btn-secondary flex-1 px-2.5 py-1.5 text-xs"
+                  >
+                    {task.recurrence.isActive ? (
+                      <>
+                        <PauseCircle className="h-3.5 w-3.5" />
+                        Tạm dừng lặp
+                      </>
+                    ) : (
+                      <>
+                        <PlayCircle className="h-3.5 w-3.5" />
+                        Bật lại lặp
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={triggerRecurrenceMut.isPending}
+                    onClick={() => triggerRecurrenceMut.mutate()}
+                    className="btn-primary flex-1 px-2.5 py-1.5 text-xs"
+                  >
+                    <Repeat className="h-3.5 w-3.5" />
+                    Tạo kỳ tiếp theo
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Extension History */}
           <div className="card p-5 space-y-3">

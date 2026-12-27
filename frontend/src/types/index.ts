@@ -189,6 +189,20 @@ export interface TaskCommentItem {
   replies?: TaskCommentItem[];
 }
 
+export interface TaskRecurrenceRule {
+  taskId: number;
+  type: 'ONE_TIME' | 'WEEKLY';
+  weekdays: number[];
+  startTimeVn: string;
+  durationMinutes: number;
+  endDate: string | null;
+  isActive: boolean;
+  nextRunAt: string | null;
+  lastGeneratedAt: string | null;
+  generatedCount: number;
+  templateTaskId?: number | null;
+}
+
 export interface TaskItem {
   id: number;
   taskCode: string;
@@ -215,6 +229,7 @@ export interface TaskItem {
   isOverdue: boolean;
   deadlineState: string;
   isAtRisk: boolean;
+  recurrence?: TaskRecurrenceRule | null;
   creator: UserMini;
   mainAssignee: UserMini;
   assignedDepartment: DepartmentMini | null;

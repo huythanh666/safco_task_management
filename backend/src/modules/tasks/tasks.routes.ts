@@ -12,6 +12,7 @@ import {
   requestRevisionSchema,
   reviewTaskSchema,
   submitTaskSchema,
+  updateRecurrenceSchema,
   updateTaskProgressSchema,
   updateTaskSchema,
 } from './tasks.schema';
@@ -37,6 +38,8 @@ router.post('/:id/submit', authenticate, validate(submitTaskSchema), TasksContro
 router.post('/:id/approve', authenticate, validate(reviewTaskSchema), TasksController.approve);
 router.post('/:id/request-revision', authenticate, validate(requestRevisionSchema), TasksController.requestRevision);
 router.post('/:id/cancel', authenticate, validate(cancelTaskSchema), TasksController.cancel);
+router.patch('/:id/recurrence', authenticate, validate(updateRecurrenceSchema), TasksController.updateRecurrence);
+router.post('/:id/recurrence/trigger', authenticate, TasksController.triggerRecurrence);
 router.get('/:id/history', authenticate, TasksController.history);
 
 export default router;

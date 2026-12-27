@@ -426,7 +426,7 @@ export class SubtasksService {
 
     await ZaloService.dispatchForUser({
       userId: subtask.reviewerId,
-      text: `SAFCO - NHÂN VIÊN NỘP KẾT QUẢ\n\n${user.fullName} đã nộp kết quả công việc con ${subtask.subtaskCode}: "${subtask.title}".\nVui lòng kiểm tra và duyệt trên hệ thống.`,
+      text: `SAFCO - THÔNG BÁO HOÀN THÀNH CÔNG VIỆC CON\n\nNhân viên ${user.fullName} đã hoàn thành xong công việc con bạn giao.\nMã việc con: ${subtask.subtaskCode}\nNội dung: ${subtask.title}\nBáo cáo kết quả: ${input.submissionNote}\n\nVui lòng đăng nhập hệ thống để kiểm tra và nghiệm thu.`,
     });
 
     return this.getById(user, subtaskId);
@@ -489,6 +489,18 @@ export class SubtasksService {
     });
 
     await ReminderScheduler.cancelReminders({ taskId: subtask.parentTaskId, subtaskId });
+
+    // Notify assignee & original assigner via Zalo Bot when subtask is officially completed
+    await ZaloService.dispatchForUser({
+      userId: subtask.assignedTo,
+      text: `SAFCO - ĐÃ PHÊ DUYỆT HOÀN THÀNH\n\nCông việc con ${subtask.subtaskCode}: "${subtask.title}" của bạn đã được ${user.fullName} phê duyệt hoàn thành (100%).`,
+    });
+    if (subtask.assignedBy !== user.id) {
+      await ZaloService.dispatchForUser({
+        userId: subtask.assignedBy,
+        text: `SAFCO - THÔNG BÁO HOÀN THÀNH CÔNG VIỆC CON\n\nNhân viên ${subtask.assignee.fullName} đã hoàn thành xong công việc con ${subtask.subtaskCode}: "${subtask.title}" bạn giao (đã nghiệm thu 100% bởi ${user.fullName}).`,
+      });
+    }
 
     return this.getById(user, subtaskId);
   }
