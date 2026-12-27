@@ -255,7 +255,7 @@ export function TaskListPage() {
                       <PriorityBadge priority={t.priority} />
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={t.status} />
+                      <StatusBadge status={t.status} submissionNote={t.submissionNote} />
                     </td>
                     <td className="w-36 px-4 py-3">
                       <ProgressBar value={t.progressPercent} />

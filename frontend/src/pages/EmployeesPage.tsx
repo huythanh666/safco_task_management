@@ -92,7 +92,7 @@ export function EmployeesPage() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">Quản lý Nhân sự SAFCO</h1>
           <p className="text-sm text-slate-500">
-            Cấp bậc quản trị (SSS → SS → S → Cấp dưới), chức vụ và phòng ban công tác
+            Cấp bậc quản trị từ cao xuống thấp (Ban điều hành → Quản lý → Trưởng nhóm → Nhân viên), chức vụ và phòng ban
           </p>
         </div>
         {isAdmin && (
@@ -129,10 +129,10 @@ export function EmployeesPage() {
         </select>
         <select value={hierarchyFilter} onChange={(e) => setHierarchyFilter(e.target.value)} className="input-field">
           <option value="">Tất cả cấp bậc</option>
-          <option value="SSS">SSS — Tổng giám đốc</option>
-          <option value="SS">SS — Quản đốc xưởng</option>
-          <option value="S">S — Quản lý</option>
-          <option value="STAFF">Cấp dưới (Nhân viên)</option>
+          <option value="SSS">1. Ban điều hành (Cao nhất)</option>
+          <option value="SS">2. Quản lý</option>
+          <option value="S">3. Trưởng nhóm</option>
+          <option value="STAFF">4. Nhân viên</option>
         </select>
       </div>
 
@@ -151,7 +151,7 @@ export function EmployeesPage() {
                   <th className="px-4 py-3">Mã NV / Họ tên</th>
                   <th className="px-4 py-3">Chức vụ</th>
                   <th className="px-4 py-3">Phòng ban</th>
-                  <th className="px-4 py-3">Cấp trên</th>
+                  <th className="px-4 py-3">Cấp bậc</th>
                   <th className="px-4 py-3">Quyền hệ thống</th>
                   <th className="px-4 py-3">Đăng nhập gần nhất</th>
                   {isAdmin && <th className="px-4 py-3 text-right">Thao tác</th>}
@@ -239,18 +239,18 @@ export function EmployeesPage() {
                 onChange={(e) => handleHierarchySelect(e.target.value as HierarchyLevel)}
                 className="input-field"
               >
-                <option value="STAFF">Cấp dưới</option>
-                <option value="S">S (Quản lý)</option>
-                <option value="SS">SS (Quản đốc xưởng)</option>
-                <option value="SSS">SSS (Tổng giám đốc)</option>
+                <option value="STAFF">4. Nhân viên</option>
+                <option value="S">3. Trưởng nhóm</option>
+                <option value="SS">2. Quản lý</option>
+                <option value="SSS">1. Ban điều hành (Cao nhất)</option>
               </select>
             </div>
             <div>
               <label className="label-field">Vai trò hệ thống *</label>
               <select value={role} onChange={(e) => setRole(e.target.value as RoleCode)} className="input-field">
                 <option value="EMPLOYEE">Nhân viên</option>
-                <option value="DEPARTMENT_LEAD">Quản lý (S)</option>
-                <option value="DIRECTOR">Ban Giám Đốc</option>
+                <option value="DEPARTMENT_LEAD">Trưởng nhóm</option>
+                <option value="DIRECTOR">Ban điều hành / Quản lý</option>
                 <option value="SUPER_ADMIN">Quản trị hệ thống</option>
               </select>
             </div>

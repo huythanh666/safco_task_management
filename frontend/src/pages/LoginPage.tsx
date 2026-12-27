@@ -16,12 +16,12 @@ const loginSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 
 const DEMO_ACCOUNTS = [
-  { label: 'LÊ HOÀNG GIANG', tag: 'SSS', email: 'lehoanggiang@safco.vn' },
-  { label: 'TỐNG PHƯỚC THÀNH', tag: 'SS', email: 'tongphuocthanh@safco.vn' },
-  { label: 'NG. THỊ NGUYÊN ĐOAN', tag: 'S • KT', email: 'nguyenthinhuyendoan@safco.vn' },
-  { label: 'PHAN THỊ MỘNG AN', tag: 'S • KD', email: 'phanthimongan@safco.vn' },
-  { label: 'NGUYỄN HUY THÀNH', tag: 'IT', email: 'nguyenhuythanh@safco.vn' },
-  { label: 'Admin Hệ thống', tag: 'ADMIN', email: 'admin@safco.vn' },
+  { label: 'LÊ HOÀNG GIANG', tag: 'Ban điều hành', email: 'lehoanggiang@safco.vn' },
+  { label: 'TỐNG PHƯỚC THÀNH', tag: 'Quản lý', email: 'tongphuocthanh@safco.vn' },
+  { label: 'NG. THỊ NGUYÊN ĐOAN', tag: 'Trưởng nhóm • KT', email: 'nguyenthinhuyendoan@safco.vn' },
+  { label: 'PHAN THỊ MỘNG AN', tag: 'Trưởng nhóm • KD', email: 'phanthimongan@safco.vn' },
+  { label: 'NGUYỄN HUY THÀNH', tag: 'Nhân viên • IT', email: 'nguyenhuythanh@safco.vn' },
+  { label: 'Admin Hệ thống', tag: 'Quản trị viên', email: 'admin@safco.vn' },
 ];
 
 export function LoginPage() {

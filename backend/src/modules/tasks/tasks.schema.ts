@@ -108,3 +108,10 @@ export const cancelTaskSchema = z.object({
     reason: z.string().min(3, 'Vui lòng nhập lý do hủy công việc.').max(2000),
   }),
 });
+
+export const declineTaskSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({
+    reason: z.string().min(5, 'Vui lòng nhập lý do từ chối tối thiểu 5 ký tự.').max(2000),
+  }),
+});

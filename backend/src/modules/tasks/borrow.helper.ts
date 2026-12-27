@@ -148,7 +148,7 @@ export async function resolveAssignmentAndBorrow(params: {
 
   if (!params.confirmBorrow) {
     throw new ConflictError(
-      `Nhân viên ${targetUser.fullName} thuộc ${borrowedFromDept?.name ?? 'phòng ban khác'}. Vui lòng xác nhận "Mượn người" để giao việc và thông báo cho Quản lý (S) của phòng ban đó.`,
+      `Nhân viên ${targetUser.fullName} thuộc ${borrowedFromDept?.name ?? 'phòng ban khác'}. Vui lòng xác nhận "Mượn người" để giao việc và thông báo cho Trưởng nhóm của phòng ban đó.`,
       'BORROW_CONFIRMATION_REQUIRED',
       {
         employee: {
@@ -204,7 +204,7 @@ export async function notifyManagersOfBorrowedEmployee(
   const actorDeptName = actorDept?.department.name ?? 'phòng ban khác';
 
   const title = `Thông báo mượn nhân sự: ${params.employeeName}`;
-  const body = `Quản lý ${params.actor.fullName} (${actorDeptName}) đã giao việc ${params.workCode} ("${params.workTitle}") cho nhân viên ${params.employeeName} thuộc phòng ban của bạn.`;
+  const body = `Trưởng nhóm ${params.actor.fullName} (${actorDeptName}) đã giao việc ${params.workCode} ("${params.workTitle}") cho nhân viên ${params.employeeName} thuộc phòng ban của bạn.`;
 
   if (tx) {
     await NotificationsService.createMany(

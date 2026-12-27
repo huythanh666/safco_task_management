@@ -5,7 +5,7 @@ import { departmentsApi, tasksApi } from '../api/endpoints';
 import { OverdueBadge, PriorityBadge, ProgressBar } from '../components/ui/Badges';
 import { ErrorAlert, LoadingState } from '../components/ui/Feedback';
 import { TaskStatus } from '../types';
-import { extractApiError, formatVnDateTime, STATUS_LABELS } from '../utils/format';
+import { extractApiError, extractDeclineReason, formatVnDateTime, STATUS_LABELS } from '../utils/format';
 
 const KANBAN_COLUMNS: TaskStatus[] = [
   'PENDING_ACCEPTANCE',
@@ -87,7 +87,12 @@ export function KanbanPage() {
                         <span className="truncate">{t.mainAssignee.fullName}</span>
                         <span>{formatVnDateTime(t.currentDeadline).split(' ')[0]}</span>
                       </div>
-                      <div className="mt-1.5">
+                      <div className="mt-1.5 flex flex-wrap gap-1">
+                        {extractDeclineReason(t.submissionNote) && (
+                          <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                            Từ chối tiếp nhận
+                          </span>
+                        )}
                         <OverdueBadge isOverdue={t.isOverdue} isAtRisk={t.isAtRisk} />
                       </div>
                     </Link>

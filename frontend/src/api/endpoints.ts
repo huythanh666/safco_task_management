@@ -111,6 +111,10 @@ export const tasksApi = {
     const res = await apiClient.post(`/tasks/${id}/accept`);
     return res.data.data as TaskItem;
   },
+  decline: async (id: number, reason: string) => {
+    const res = await apiClient.post(`/tasks/${id}/decline`, { reason });
+    return res.data.data as TaskItem;
+  },
   updateProgress: async (id: number, payload: { progressPercent: number; status?: 'IN_PROGRESS' | 'WAITING'; note?: string; version?: number }) => {
     const res = await apiClient.patch(`/tasks/${id}/progress`, payload);
     return res.data.data as TaskItem;

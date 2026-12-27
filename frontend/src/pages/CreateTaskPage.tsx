@@ -14,6 +14,7 @@ import {
   extractApiError,
   extractApiErrorInfo,
   fromVnDateTimeInputToIso,
+  HIERARCHY_LABELS,
   HIERARCHY_RANK,
   toLocalDateTimeInputValue,
 } from '../utils/format';
@@ -166,7 +167,7 @@ export function CreateTaskPage() {
         <div>
           <h1 className="text-xl font-bold text-navy-900">Giao việc mới</h1>
           <p className="text-sm text-slate-500">
-            Cấp trên ({user?.hierarchyLevel}) có thể giao trực tiếp cho cá nhân hoặc giao về phòng ban
+            Cấp bậc: <span className="font-semibold text-navy-800">{user ? HIERARCHY_LABELS[user.hierarchyLevel] : ''}</span> — có thể giao trực tiếp cho cá nhân hoặc giao về phòng ban
           </p>
         </div>
       </div>
@@ -200,7 +201,7 @@ export function CreateTaskPage() {
               <input type="radio" value="DEPARTMENT" {...register('assignmentType')} className="mt-1 accent-navy-700" />
               <div>
                 <div className="text-sm font-semibold text-slate-900">Giao cho Phòng ban</div>
-                <div className="text-xs text-slate-500">Quản lý (cấp S) của phòng ban sẽ phân công lại cho cấp dưới</div>
+                <div className="text-xs text-slate-500">Trưởng nhóm của phòng ban sẽ phân công lại cho nhân viên</div>
               </div>
             </label>
           </div>
@@ -345,13 +346,13 @@ export function CreateTaskPage() {
                   <strong>{borrowPrompt.details.targetDepartment?.name ?? 'phòng ban khác'}</strong>.
                 </p>
                 <p className="text-xs text-amber-800">
-                  Khi xác nhận mượn người, hệ thống sẽ tự động gửi thông báo (In-app &amp; Zalo) tới Quản lý (S) của
+                  Khi xác nhận mượn người, hệ thống sẽ tự động gửi thông báo (In-app &amp; Zalo) tới Trưởng nhóm của
                   phòng ban đó:
                 </p>
                 <ul className="mt-1 list-disc pl-4 text-xs font-medium text-amber-900">
                   {borrowPrompt.details.targetManagers.map((m) => (
                     <li key={m.id}>
-                      {m.fullName} ({m.jobTitle ?? 'Quản lý S'} — {m.departmentName})
+                      {m.fullName} ({m.jobTitle ?? 'Trưởng nhóm'} — {m.departmentName})
                     </li>
                   ))}
                 </ul>

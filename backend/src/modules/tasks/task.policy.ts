@@ -9,6 +9,13 @@ export const HIERARCHY_RANK: Record<HierarchyLevel, number> = {
   STAFF: 1,
 };
 
+export const HIERARCHY_DISPLAY_LABELS: Record<HierarchyLevel, string> = {
+  SSS: 'Ban điều hành',
+  SS: 'Quản lý',
+  S: 'Trưởng nhóm',
+  STAFF: 'Nhân viên',
+};
+
 export function isExecutive(user: AuthUser): boolean {
   return (
     user.roles.includes(RoleCode.SUPER_ADMIN) ||
@@ -42,7 +49,7 @@ export function assertCanAssignToTarget(
 
   if (targetRank >= assignerRank && target.id !== assigner.id) {
     throw new ForbiddenError(
-      `Cấp bậc ${assigner.hierarchyLevel} không thể giao việc cho ${target.fullName} (cấp ${target.hierarchyLevel}).`,
+      `Cấp bậc ${HIERARCHY_DISPLAY_LABELS[assigner.hierarchyLevel]} không thể giao việc cho ${target.fullName} (${HIERARCHY_DISPLAY_LABELS[target.hierarchyLevel]}).`,
       'HIERARCHY_VIOLATION'
     );
   }

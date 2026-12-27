@@ -7,6 +7,7 @@ import { TasksController } from './tasks.controller';
 import {
   cancelTaskSchema,
   createTaskSchema,
+  declineTaskSchema,
   listTasksSchema,
   requestRevisionSchema,
   reviewTaskSchema,
@@ -30,6 +31,7 @@ router.post(
 router.get('/:id', authenticate, TasksController.getById);
 router.patch('/:id', authenticate, validate(updateTaskSchema), TasksController.update);
 router.post('/:id/accept', authenticate, TasksController.accept);
+router.post('/:id/decline', authenticate, validate(declineTaskSchema), TasksController.decline);
 router.patch('/:id/progress', authenticate, validate(updateTaskProgressSchema), TasksController.updateProgress);
 router.post('/:id/submit', authenticate, validate(submitTaskSchema), TasksController.submit);
 router.post('/:id/approve', authenticate, validate(reviewTaskSchema), TasksController.approve);

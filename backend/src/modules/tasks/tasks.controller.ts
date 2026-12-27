@@ -71,6 +71,15 @@ export class TasksController {
     }
   }
 
+  static async decline(req: Request, res: Response, next: NextFunction) {
+    try {
+      const task = await TasksService.decline(req.user!, Number(req.params.id), req.body.reason);
+      return sendSuccess(res, task);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async updateProgress(req: Request, res: Response, next: NextFunction) {
     try {
       const task = await TasksService.updateProgress(req.user!, Number(req.params.id), req.body);

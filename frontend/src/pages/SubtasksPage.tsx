@@ -20,14 +20,14 @@ export function SubtasksPage() {
       <div>
         <h1 className="text-xl font-bold text-slate-900">Quản lý Công việc con (Phòng ban)</h1>
         <p className="text-sm text-slate-500">
-          Danh sách các công việc cấp phòng ban để Trưởng phòng chia nhỏ subtask và theo dõi nhân viên thực hiện
+          Danh sách các công việc cấp phòng ban để Trưởng nhóm chia nhỏ công việc con và theo dõi nhân viên thực hiện
         </p>
       </div>
 
       {!data?.items.length ? (
         <EmptyState
           title="Chưa có công việc cấp phòng ban nào"
-          description="Khi Ban Giám Đốc giao việc cho Phòng ban, công việc sẽ hiển thị tại đây để Trưởng phòng phân bổ subtask."
+          description="Khi Ban điều hành hoặc Quản lý giao việc cho Phòng ban, công việc sẽ hiển thị tại đây để Trưởng nhóm phân bổ công việc con."
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -63,7 +63,7 @@ export function SubtasksPage() {
                   Phòng ban: <span className="font-medium text-slate-900">{task.assignedDepartment?.name ?? '—'}</span>
                 </div>
                 <div>
-                  Trưởng phòng: <span className="font-medium text-slate-900">{task.mainAssignee.fullName}</span>
+                  Phụ trách chính: <span className="font-medium text-slate-900">{task.mainAssignee.fullName}</span>
                 </div>
                 <div>
                   Số việc con:{' '}

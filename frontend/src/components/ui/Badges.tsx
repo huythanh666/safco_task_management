@@ -1,7 +1,9 @@
 import { AlertTriangle } from 'lucide-react';
 import { HierarchyLevel, RoleCode, TaskPriority, TaskStatus } from '../../types';
 import {
+  extractDeclineReason,
   HIERARCHY_COLORS,
+  HIERARCHY_LABELS,
   PRIORITY_COLORS,
   PRIORITY_LABELS,
   ROLE_LABELS,
@@ -9,7 +11,15 @@ import {
   STATUS_LABELS,
 } from '../../utils/format';
 
-export function StatusBadge({ status }: { status: TaskStatus }) {
+export function StatusBadge({ status, submissionNote }: { status: TaskStatus; submissionNote?: string | null }) {
+  const isDeclined = status === 'REVISION_REQUIRED' && !!extractDeclineReason(submissionNote);
+  if (isDeclined) {
+    return (
+      <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700">
+        Từ chối tiếp nhận
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_COLORS[status]}`}
@@ -58,7 +68,7 @@ export function HierarchyBadge({ level }: { level?: HierarchyLevel }) {
   if (!level) return null;
   return (
     <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs ${HIERARCHY_COLORS[level]}`}>
-      {level === 'STAFF' ? 'Cấp dưới' : level}
+      {HIERARCHY_LABELS[level]}
     </span>
   );
 }

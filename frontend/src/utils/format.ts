@@ -8,18 +8,25 @@ export const HIERARCHY_RANK: Record<HierarchyLevel, number> = {
 };
 
 export const HIERARCHY_LABELS: Record<HierarchyLevel, string> = {
-  SSS: 'SSS — Tổng giám đốc',
-  SS: 'SS — Quản đốc xưởng',
-  S: 'S — Quản lý',
-  STAFF: 'Cấp dưới (Nhân viên)',
+  SSS: 'Ban điều hành',
+  SS: 'Quản lý',
+  S: 'Trưởng nhóm',
+  STAFF: 'Nhân viên',
 };
 
 export const HIERARCHY_COLORS: Record<HierarchyLevel, string> = {
   SSS: 'bg-rose-100 text-rose-800 border-rose-200 font-bold',
-  SS: 'bg-purple-100 text-purple-800 border-purple-200 font-bold',
+  SS: 'bg-purple-100 text-purple-800 border-purple-200 font-semibold',
   S: 'bg-amber-100 text-amber-800 border-amber-200 font-semibold',
   STAFF: 'bg-slate-100 text-slate-600 border-slate-200',
 };
+
+export const DECLINE_PREFIX = '[TỪ CHỐI TIẾP NHẬN]';
+
+export function extractDeclineReason(submissionNote?: string | null): string | null {
+  if (!submissionNote || !submissionNote.startsWith(DECLINE_PREFIX)) return null;
+  return submissionNote.slice(DECLINE_PREFIX.length).trim();
+}
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   NEW: 'Mới tạo',
@@ -61,8 +68,8 @@ export const PRIORITY_COLORS: Record<TaskPriority, string> = {
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
   SUPER_ADMIN: 'Quản trị hệ thống',
-  DIRECTOR: 'Ban Giám Đốc (SSS / SS)',
-  DEPARTMENT_LEAD: 'Quản lý (S)',
+  DIRECTOR: 'Ban điều hành / Quản lý',
+  DEPARTMENT_LEAD: 'Trưởng nhóm',
   EMPLOYEE: 'Nhân viên',
 };
 

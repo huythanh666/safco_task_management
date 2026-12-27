@@ -463,6 +463,81 @@ export class TasksService {
     return this.getById(user, taskId);
   }
 
+  static async decline(user: AuthUser, taskId: number, reason: string) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!canWorkOnTask(user, task)) {
+      throw new ForbiddenError('Chỉ nhân sự được giao việc mới có thể từ chối tiếp nhận công việc này.');
+    }
+
+    if (task.status !== TaskStatus.PENDING_ACCEPTANCE && task.status !== TaskStatus.NEW) {
+      throw new BadRequestError(`Chỉ có thể từ chối nhận việc khi công việc đang ở trạng thái Chờ tiếp nhận.`);
+    }
+
+    const trimmedReason = reason.trim();
+    const declineNote = `[TỪ CHỐI TIẾP NHẬN] ${trimmedReason}`;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: TaskStatus.REVISION_REQUIRED,
+          submissionNote: declineNote,
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.taskComment.create({
+        data: {
+          taskId,
+          authorId: user.id,
+          content: `[Từ chối tiếp nhận công việc] Lý do: ${trimmedReason}`,
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.REVISION_REQUESTED,
+          fieldName: 'declineReason',
+          oldValue: task.status,
+          newValue: { status: 'DECLINED', declinedBy: user.fullName, reason: trimmedReason },
+          note: `${user.fullName} từ chối tiếp nhận công việc. Lý do: ${trimmedReason}`,
+        },
+      });
+
+      if (task.createdBy !== user.id) {
+        await NotificationsService.create(
+          {
+            userId: task.createdBy,
+            taskId,
+            type: NotificationType.REVISION_REQUESTED,
+            title: `Từ chối tiếp nhận: ${task.taskCode}`,
+            body: `${user.fullName} không chấp nhận công việc "${task.title}". Lý do: ${trimmedReason}`,
+          },
+          tx
+        );
+      }
+    });
+
+    await ReminderScheduler.cancelReminders({
+      taskId,
+      parentOnly: true,
+      onlyTypes: [ReminderType.UNACCEPTED_2H],
+    });
+
+    if (task.createdBy !== user.id) {
+      await ZaloService.dispatchForUser({
+        userId: task.createdBy,
+        text: `SAFCO - TỪ CHỐI TIẾP NHẬN CÔNG VIỆC\n\n${user.fullName} không chấp nhận công việc ${task.taskCode}: "${task.title}".\nLý do: ${trimmedReason}\n\nVui lòng đăng nhập hệ thống để trao đổi hoặc điều phối lại.`,
+      });
+    }
+
+    return this.getById(user, taskId);
+  }
+
   static async updateProgress(
     user: AuthUser,
     taskId: number,

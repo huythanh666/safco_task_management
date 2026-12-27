@@ -27,6 +27,7 @@ import {
   APPROVAL_STATUS_LABELS,
   extractApiError,
   extractApiErrorInfo,
+  extractDeclineReason,
   formatVnDateTime,
   fromVnDateTimeInputToIso,
   HIERARCHY_RANK,
@@ -53,6 +54,9 @@ export function TaskDetailPage() {
 
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+
+  const [showDeclineModal, setShowDeclineModal] = useState(false);
+  const [declineReason, setDeclineReason] = useState('');
 
   const [showExtModal, setShowExtModal] = useState(false);
   const [extDeadline, setExtDeadline] = useState('');
@@ -129,6 +133,16 @@ export function TaskDetailPage() {
   const acceptMut = useMutation({
     mutationFn: () => tasksApi.accept(taskId),
     onSuccess: refreshAll,
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const declineMut = useMutation({
+    mutationFn: () => tasksApi.decline(taskId, declineReason),
+    onSuccess: () => {
+      setShowDeclineModal(false);
+      setDeclineReason('');
+      refreshAll();
+    },
     onError: (e) => setActionError(extractApiError(e)),
   });
 
@@ -260,6 +274,7 @@ export function TaskDetailPage() {
   const canWork = isActive && (isAssignee || isLedDept || isExec);
   const canCreateSubtask = isActive && (isLedDept || isExec || task.mainAssigneeId === user?.id);
   const canApproveTask = task.status === 'SUBMITTED' && (isExec || task.createdBy === user?.id);
+  const declinedReasonText = extractDeclineReason(task.submissionNote);
 
   return (
     <div className="space-y-6">
@@ -272,7 +287,7 @@ export function TaskDetailPage() {
               Danh sách
             </Link>
             <span className="font-mono text-xs font-semibold text-slate-500">{task.taskCode}</span>
-            <StatusBadge status={task.status} />
+            <StatusBadge status={task.status} submissionNote={task.submissionNote} />
             <PriorityBadge priority={task.priority} />
             <OverdueBadge isOverdue={task.isOverdue} isAtRisk={task.isAtRisk} />
           </div>
@@ -281,10 +296,19 @@ export function TaskDetailPage() {
 
         <div className="flex flex-wrap gap-2">
           {canWork && (task.status === 'PENDING_ACCEPTANCE' || task.status === 'NEW') && (
-            <button onClick={() => acceptMut.mutate()} disabled={acceptMut.isPending} className="btn-primary">
-              <CheckCircle className="h-4 w-4" />
-              Tiếp nhận việc
-            </button>
+            <>
+              <button onClick={() => acceptMut.mutate()} disabled={acceptMut.isPending} className="btn-primary">
+                <CheckCircle className="h-4 w-4" />
+                Tiếp nhận việc
+              </button>
+              <button
+                onClick={() => setShowDeclineModal(true)}
+                className="btn-secondary border-rose-300 text-rose-700 hover:bg-rose-50"
+              >
+                <XCircle className="h-4 w-4" />
+                Từ chối nhận việc
+              </button>
+            </>
           )}
           {canWork && task.status !== 'SUBMITTED' && (
             <>
@@ -354,12 +378,22 @@ export function TaskDetailPage() {
             <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700">
               {task.description || 'Chưa có mô tả chi tiết.'}
             </p>
-            {task.submissionNote && (
+            {declinedReasonText ? (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm">
+                <div className="flex items-center gap-2 font-bold text-rose-800">
+                  <XCircle className="h-4 w-4 shrink-0" />
+                  Nhân viên đã từ chối tiếp nhận công việc này
+                </div>
+                <p className="mt-1.5 whitespace-pre-wrap text-rose-900">
+                  <span className="font-semibold">Lý do từ chối:</span> {declinedReasonText}
+                </p>
+              </div>
+            ) : task.submissionNote ? (
               <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3.5 text-sm">
                 <div className="font-semibold text-indigo-900">Nội dung báo cáo nộp kết quả:</div>
                 <p className="mt-1 whitespace-pre-wrap text-indigo-800">{task.submissionNote}</p>
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* Subtasks */}
@@ -847,12 +881,12 @@ export function TaskDetailPage() {
                   <strong>{borrowSubPrompt.targetDepartment?.name ?? 'phòng ban khác'}</strong>.
                 </p>
                 <p className="text-xs text-amber-800">
-                  Khi xác nhận &ldquo;Mượn người&rdquo;, hệ thống sẽ gửi thông báo ngay tới Quản lý (S) của phòng ban bên kia:
+                  Khi xác nhận &ldquo;Mượn người&rdquo;, hệ thống sẽ gửi thông báo ngay tới Trưởng nhóm của phòng ban bên kia:
                 </p>
                 <ul className="mt-1 list-disc pl-4 text-xs font-medium text-amber-900">
                   {borrowSubPrompt.targetManagers.map((m) => (
                     <li key={m.id}>
-                      {m.fullName} ({m.jobTitle ?? 'Quản lý S'} — {m.departmentName})
+                      {m.fullName} ({m.jobTitle ?? 'Trưởng nhóm'} — {m.departmentName})
                     </li>
                   ))}
                 </ul>
@@ -874,6 +908,42 @@ export function TaskDetailPage() {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Modal từ chối tiếp nhận công việc kèm lý do */}
+      <Modal
+        open={showDeclineModal}
+        title="Từ chối tiếp nhận công việc"
+        onClose={() => setShowDeclineModal(false)}
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            Vui lòng ghi rõ lý do không thể nhận công việc <strong>{task.taskCode}</strong>. Hệ thống sẽ gửi thông báo ngay cho người giao việc ({task.creator.fullName}) để trao đổi hoặc điều phối lại.
+          </div>
+          <div>
+            <label className="label-field">Lý do không chấp nhận công việc *</label>
+            <textarea
+              rows={4}
+              value={declineReason}
+              onChange={(e) => setDeclineReason(e.target.value)}
+              placeholder="Ví dụ: Đang phụ trách ca xử lý sự cố khẩn cấp trong khung giờ này / Thiếu thông tin định mức cần bổ sung..."
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowDeclineModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => declineMut.mutate()}
+              disabled={declineMut.isPending || declineReason.trim().length < 5}
+              className="btn-danger"
+            >
+              {declineMut.isPending ? 'Đang gửi...' : 'Xác nhận từ chối'}
+            </button>
+          </div>
+        </div>
       </Modal>
 
       <ConfirmDialog
