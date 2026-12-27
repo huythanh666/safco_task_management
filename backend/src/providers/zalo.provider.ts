@@ -48,7 +48,7 @@ export interface IZaloBotProvider {
   readonly providerName: 'ZALO_BOT_MOCK' | 'ZALO_BOT_LIVE';
   getMe(botToken?: string): Promise<ZaloBotInfo>;
   sendMessage(req: ZaloBotSendMessageRequest): Promise<ZaloBotDeliveryResult>;
-  getUpdates(botToken?: string, timeoutSeconds?: number): Promise<ZaloBotUpdateEvent | null>;
+  getUpdates(botToken?: string, timeoutSeconds?: number): Promise<ZaloBotUpdateEvent[]>;
   setWebhook(params: { botToken?: string; url: string; secretToken: string }): Promise<{ ok: boolean; description?: string }>;
   deleteWebhook(botToken?: string): Promise<{ ok: boolean }>;
 }
@@ -87,8 +87,8 @@ export class MockZaloBotProvider implements IZaloBotProvider {
     };
   }
 
-  async getUpdates(): Promise<ZaloBotUpdateEvent | null> {
-    return null;
+  async getUpdates(): Promise<ZaloBotUpdateEvent[]> {
+    return [];
   }
 
   async setWebhook(): Promise<{ ok: boolean; description?: string }> {
@@ -201,31 +201,39 @@ export class LiveZaloBotProvider implements IZaloBotProvider {
     }
   }
 
-  async getUpdates(botToken?: string, timeoutSeconds = 5): Promise<ZaloBotUpdateEvent | null> {
+  async getUpdates(botToken?: string, timeoutSeconds = 20): Promise<ZaloBotUpdateEvent[]> {
     if (!botToken) {
       throw new Error('Thiếu Zalo Bot Token.');
     }
 
-    const res = await fetch(this.buildUrl(botToken, 'getUpdates'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ timeout: String(timeoutSeconds) }),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), (timeoutSeconds + 10) * 1000);
 
-    const json = (await res.json()) as {
-      ok?: boolean;
-      error_code?: number;
-      description?: string;
-      result?: ZaloBotUpdateEvent | null;
-    };
+    try {
+      const res = await fetch(this.buildUrl(botToken, 'getUpdates'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timeout: String(timeoutSeconds) }),
+        signal: controller.signal,
+      });
 
-    if (!res.ok || !json.ok) {
-      // Timeout or empty update returns error_code 408 / no new message cleanly
-      if (json.error_code === 408) return null;
-      throw new Error(json.description || `getUpdates thất bại (${json.error_code ?? res.status})`);
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error_code?: number;
+        description?: string;
+        result?: ZaloBotUpdateEvent | ZaloBotUpdateEvent[] | null;
+      };
+
+      if (!res.ok || !json.ok) {
+        if (json.error_code === 408) return [];
+        throw new Error(json.description || `getUpdates thất bại (${json.error_code ?? res.status})`);
+      }
+
+      if (!json.result) return [];
+      return Array.isArray(json.result) ? json.result : [json.result];
+    } finally {
+      clearTimeout(timer);
     }
-
-    return json.result ?? null;
   }
 
   async setWebhook(params: {

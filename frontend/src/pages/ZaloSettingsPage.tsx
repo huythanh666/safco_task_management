@@ -60,11 +60,13 @@ export function ZaloSettingsPage() {
   const { data: config, isLoading } = useQuery({
     queryKey: ['zalo', 'config'],
     queryFn: zaloApi.getConfig,
+    refetchInterval: 4000,
   });
 
   const { data: employees } = useQuery({
     queryKey: ['zalo', 'employees'],
     queryFn: zaloApi.listEmployees,
+    refetchInterval: 4000,
   });
 
   const { data: logs } = useQuery({
@@ -220,16 +222,30 @@ export function ZaloSettingsPage() {
       )}
 
       {/* Self-linking quick banner */}
-      <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900">
-        <div className="font-semibold">Cách nhân viên tự liên kết nhận thông báo Zalo (chỉ mất 5 giây):</div>
-        <p className="mt-1">
-          Nhân viên mở Zalo tìm <strong>{config?.botName}</strong> (<code>@{config?.botAccountName}</code>) hoặc vào{' '}
-          <a href={config?.inviteUrl} target="_blank" rel="noreferrer" className="font-semibold underline">
-            {config?.inviteUrl}
-          </a>
-          , sau đó nhắn <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold">/link SAF-0005</code> (hoặc{' '}
-          <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold">/link email@safco.vn</code>). Khi chạy local
-          chưa có domain HTTPS, bấm nút <strong>Đồng bộ tin nhắn (getUpdates)</strong> bên dưới để hệ thống tự khớp <code>chat_id</code>.
+      <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-900 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-semibold">Cách nhân viên tự liên kết nhận thông báo Zalo (tự động 24/7):</div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              config?.pollerStatus?.isRunning
+                ? 'bg-emerald-100 text-emerald-800'
+                : 'bg-slate-200 text-slate-700'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                config?.pollerStatus?.isRunning ? 'animate-pulse bg-emerald-600' : 'bg-slate-500'
+              }`}
+            />
+            {config?.pollerStatus?.isRunning
+              ? `Đang lắng nghe realtime (đã nhận ${config.pollerStatus.processedCount} tin)`
+              : 'Lắng nghe nền đang tạm dừng'}
+          </span>
+        </div>
+        <p>
+          Nhân viên mở chat với <strong>{config?.botName}</strong> (<code>@{config?.botAccountName}</code>) và nhắn{' '}
+          <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold">/link SAF-0002</code> (hoặc mã NV / email
+          của mình). Bot sẽ <strong>tự động trả lời xác nhận ngay trên Zalo</strong> và cập nhật danh sách tại đây sau vài giây.
         </p>
       </div>
 

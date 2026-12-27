@@ -346,6 +346,13 @@ export interface ZaloConfigInfo {
   isActive: boolean;
   hasBotToken: boolean;
   hasWebhookSecret: boolean;
+  webhookUrl?: string | null;
+  pollerStatus?: {
+    isRunning: boolean;
+    lastPollAt: string | null;
+    lastError: string | null;
+    processedCount: number;
+  };
   lastSyncedAt: string | null;
   linkedEmployeeCount: number;
 }

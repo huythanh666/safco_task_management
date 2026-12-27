@@ -6,6 +6,7 @@ import {
 } from '@prisma/client';
 import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
+import { getZaloPollerStatus } from '../../jobs/zalo.poller';
 import { getZaloBotProvider, ZaloBotUpdateEvent } from '../../providers/zalo.provider';
 import { decryptSecret, encryptSecret } from '../../utils/crypto';
 import { formatVnDateTime } from '../../utils/date';
@@ -62,7 +63,14 @@ export class ZaloService {
 
   static async getConfigSafe() {
     const acc = await this.getActiveAccount();
-    const linkedCount = await prisma.employeeZaloAccount.count({ where: { zaloAccountId: acc.id } });
+    const [linkedCount, webhookSetting] = await Promise.all([
+      prisma.employeeZaloAccount.count({ where: { zaloAccountId: acc.id } }),
+      prisma.systemSetting.findUnique({ where: { settingKey: 'zalo_webhook_url' } }),
+    ]);
+    const webhookUrl =
+      webhookSetting?.settingValue && typeof webhookSetting.settingValue === 'object'
+        ? ((webhookSetting.settingValue as { url?: string }).url ?? null)
+        : null;
     return {
       id: acc.id,
       botId: acc.oaId,
@@ -73,6 +81,8 @@ export class ZaloService {
       isActive: acc.isActive,
       hasBotToken: !!acc.encryptedAccessToken || !!env.ZALO_BOT_TOKEN,
       hasWebhookSecret: !!acc.encryptedWebhookSecret,
+      webhookUrl,
+      pollerStatus: getZaloPollerStatus(),
       lastSyncedAt: acc.lastSyncedAt,
       linkedEmployeeCount: linkedCount,
     };
@@ -155,13 +165,26 @@ export class ZaloService {
     const botToken = this.resolveBotToken(acc);
 
     const res = await provider.setWebhook({ botToken, url, secretToken });
-    await prisma.zaloAccount.update({
-      where: { id: acc.id },
-      data: {
-        encryptedWebhookSecret: encryptSecret(secretToken),
-        lastSyncedAt: new Date(),
-      },
-    });
+    await prisma.$transaction([
+      prisma.zaloAccount.update({
+        where: { id: acc.id },
+        data: {
+          encryptedWebhookSecret: encryptSecret(secretToken),
+          lastSyncedAt: new Date(),
+        },
+      }),
+      prisma.systemSetting.upsert({
+        where: { settingKey: 'zalo_webhook_url' },
+        update: { settingValue: { url }, updatedBy: actorId },
+        create: {
+          settingKey: 'zalo_webhook_url',
+          category: 'ZALO_BOT',
+          description: 'Webhook HTTPS URL cho Zalo Bot',
+          settingValue: { url },
+          updatedBy: actorId,
+        },
+      }),
+    ]);
 
     await AuditService.log({
       actorId,
@@ -180,6 +203,7 @@ export class ZaloService {
     const provider = getZaloBotProvider(acc.providerMode);
     const botToken = this.resolveBotToken(acc);
     const res = await provider.deleteWebhook(botToken);
+    await prisma.systemSetting.deleteMany({ where: { settingKey: 'zalo_webhook_url' } });
     await AuditService.log({
       actorId,
       action: 'ZALO_BOT_WEBHOOK_DELETED',
@@ -466,8 +490,21 @@ export class ZaloService {
         await provider.sendMessage({
           chatId,
           botToken,
-          text: `🤖 Bot Safco Agent\nChat ID của bạn: ${chatId}\n\nĐể tự động liên kết nhận thông báo công việc, hãy nhắn:\n/link <Mã nhân viên hoặc Email công ty>\nVí dụ: /link SAF-0005`,
+          text: `🤖 Bot Safco Agent\nChat ID của bạn: ${chatId}\n\nĐể tự động liên kết nhận thông báo công việc, hãy nhắn:\n/link <Mã nhân viên hoặc Email công ty>\nVí dụ: /link SAF-0002`,
         });
+      } else if (text.length > 0) {
+        const existingLink = await prisma.employeeZaloAccount.findFirst({
+          where: { zaloAccountId: acc.id, zaloUserId: chatId },
+          include: { user: { select: { employeeCode: true, fullName: true } } },
+        });
+        if (!existingLink) {
+          actionTaken = 'sent_link_guide';
+          await provider.sendMessage({
+            chatId,
+            botToken,
+            text: `🤖 Xin chào${displayName ? ` ${displayName}` : ''}!\nChat ID của bạn là: ${chatId}\n\nĐể liên kết nhận thông báo giao việc tự động, vui lòng nhắn:\n/link <Mã nhân viên hoặc Email>\nVí dụ: /link SAF-0002`,
+          });
+        }
       }
     }
 
@@ -503,13 +540,17 @@ export class ZaloService {
     const provider = getZaloBotProvider(acc.providerMode);
     const botToken = this.resolveBotToken(acc);
 
-    const update = await provider.getUpdates(botToken, 5);
-    if (!update) {
-      return { hasUpdate: false, message: 'Không có tin nhắn mới gửi tới Bot.' };
+    const events = await provider.getUpdates(botToken, 8);
+    if (events.length === 0) {
+      return {
+        hasUpdate: false,
+        message:
+          'Chưa có tin nhắn mới gửi tới Bot. Hiện hệ thống đã bật lắng nghe tự động — hãy nhắn lại /link SAF-0002 vào Zalo Bot ngay bây giờ, Bot sẽ tự liên kết & phản hồi trong 1 giây!',
+      };
     }
 
-    const processed = await this.processBotEvent(update);
-    return { hasUpdate: true, ...processed };
+    const last = await this.processBotEvent(events[events.length - 1]);
+    return { hasUpdate: true, ...last };
   }
 
   static async listLogs(params: {
