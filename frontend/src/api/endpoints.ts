@@ -9,11 +9,13 @@ import {
   NotificationItem,
   PaginationMeta,
   PerformanceReport,
+  ReminderScheduleConfig,
   SubtaskItem,
   SystemSettingItem,
   TaskApprovalItem,
   TaskCommentItem,
   TaskItem,
+  TaskReminderItem,
   TaskStatus,
 } from '../types';
 import { apiClient } from './client';
@@ -261,6 +263,18 @@ export const deadlinesApi = {
   },
   deleteHoliday: async (id: number) => {
     await apiClient.delete(`/settings/holidays/${id}`);
+  },
+  listTaskReminders: async (taskId: number) => {
+    const res = await apiClient.get(`/tasks/${taskId}/reminders`);
+    return res.data.data as TaskReminderItem[];
+  },
+  getReminderSchedule: async () => {
+    const res = await apiClient.get('/settings/reminders');
+    return res.data.data as ReminderScheduleConfig;
+  },
+  updateReminderSchedule: async (payload: ReminderScheduleConfig) => {
+    const res = await apiClient.put('/settings/reminders', payload);
+    return res.data.data as ReminderScheduleConfig;
   },
 };
 

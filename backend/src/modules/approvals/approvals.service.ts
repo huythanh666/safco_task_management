@@ -7,6 +7,7 @@ import {
   TaskStatus,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { ReminderScheduler } from '../../jobs/reminder.scheduler';
 import { AuthUser } from '../../middlewares/auth';
 import { formatVnDateTime } from '../../utils/date';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
@@ -306,6 +307,13 @@ export class ApprovalsService {
       );
 
       return decided;
+    });
+
+    await ReminderScheduler.rescheduleOnDeadlineChange({
+      taskId: approval.taskId,
+      subtaskId: approval.subtaskId,
+      targetUserId: approval.subtask ? approval.subtask.assignedTo : approval.task.mainAssigneeId,
+      newDeadline,
     });
 
     return updated;

@@ -16,7 +16,26 @@ const createHolidaySchema = z.object({
   }),
 });
 
+const reminderScheduleSchema = z.object({
+  body: z.object({
+    assignedImmediate: z.boolean(),
+    unacceptedWorkingHours: z.number().min(0).max(72),
+    beforeDeadlineHours: z.array(z.number().positive().max(720)),
+    atDeadline: z.boolean(),
+    overdueDays: z.array(z.number().positive().max(90)),
+  }),
+});
+
 router.get('/deadlines/dashboard', authenticate, DeadlinesController.dashboard);
+router.get('/tasks/:taskId/reminders', authenticate, DeadlinesController.listTaskReminders);
+router.get('/settings/reminders', authenticate, DeadlinesController.getReminderSchedule);
+router.put(
+  '/settings/reminders',
+  authenticate,
+  requireRoles(RoleCode.SUPER_ADMIN),
+  validate(reminderScheduleSchema),
+  DeadlinesController.updateReminderSchedule
+);
 router.get('/settings/holidays', authenticate, DeadlinesController.listHolidays);
 router.post(
   '/settings/holidays',

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Plus, Settings, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { BellRing, CalendarDays, Plus, Save, Settings, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { deadlinesApi, settingsApi } from '../api/endpoints';
 import { ErrorAlert, LoadingState } from '../components/ui/Feedback';
 import { extractApiError, formatVnDate } from '../utils/format';
@@ -10,15 +10,63 @@ export function SettingsPage() {
   const [holidayDate, setHolidayDate] = useState('');
   const [holidayName, setHolidayName] = useState('');
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [okMsg, setOkMsg] = useState<string | null>(null);
+
+  const [assignedImmediate, setAssignedImmediate] = useState(true);
+  const [unacceptedHours, setUnacceptedHours] = useState(2);
+  const [beforeHoursText, setBeforeHoursText] = useState('24, 3');
+  const [atDeadline, setAtDeadline] = useState(true);
+  const [overdueDaysText, setOverdueDaysText] = useState('1, 3');
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ['settings'],
     queryFn: settingsApi.list,
   });
 
+  const { data: reminderSchedule } = useQuery({
+    queryKey: ['settings', 'reminders'],
+    queryFn: deadlinesApi.getReminderSchedule,
+  });
+
+  useEffect(() => {
+    if (reminderSchedule) {
+      setAssignedImmediate(reminderSchedule.assignedImmediate);
+      setUnacceptedHours(reminderSchedule.unacceptedWorkingHours);
+      setBeforeHoursText(reminderSchedule.beforeDeadlineHours.join(', '));
+      setAtDeadline(reminderSchedule.atDeadline);
+      setOverdueDaysText(reminderSchedule.overdueDays.join(', '));
+    }
+  }, [reminderSchedule]);
+
   const { data: holidays } = useQuery({
     queryKey: ['holidays'],
     queryFn: deadlinesApi.listHolidays,
+  });
+
+  const saveReminderMut = useMutation({
+    mutationFn: () => {
+      const beforeDeadlineHours = beforeHoursText
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const overdueDays = overdueDaysText
+        .split(',')
+        .map((x) => Number(x.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      return deadlinesApi.updateReminderSchedule({
+        assignedImmediate,
+        unacceptedWorkingHours: unacceptedHours,
+        beforeDeadlineHours,
+        atDeadline,
+        overdueDays,
+      });
+    },
+    onSuccess: () => {
+      setErrMsg(null);
+      setOkMsg('Đã lưu cấu hình lịch nhắc tự động (áp dụng cho công việc mới và gia hạn).');
+      qc.invalidateQueries({ queryKey: ['settings'] });
+    },
+    onError: (e) => setErrMsg(extractApiError(e)),
   });
 
   const addHolidayMut = useMutation({
@@ -55,6 +103,78 @@ export function SettingsPage() {
       </div>
 
       {errMsg && <ErrorAlert message={errMsg} />}
+      {okMsg && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {okMsg}
+        </div>
+      )}
+
+      {/* Configurable Reminder Schedule Editor */}
+      <div className="card p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <BellRing className="h-5 w-5 text-navy-800" />
+          <h2 className="text-base font-semibold text-slate-900">
+            Cấu hình Lịch nhắc Deadline tự động (BullMQ / Redis)
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={assignedImmediate}
+              onChange={(e) => setAssignedImmediate(e.target.checked)}
+            />
+            Nhắc ngay khi giao việc
+          </label>
+          <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm">
+            <input
+              type="checkbox"
+              checked={atDeadline}
+              onChange={(e) => setAtDeadline(e.target.checked)}
+            />
+            Nhắc đúng mốc Deadline
+          </label>
+          <div>
+            <label className="label-field text-xs">Nhắc nếu chưa tiếp nhận sau (giờ làm việc)</label>
+            <input
+              type="number"
+              min={0}
+              max={72}
+              value={unacceptedHours}
+              onChange={(e) => setUnacceptedHours(Number(e.target.value))}
+              className="input-field"
+            />
+          </div>
+          <div>
+            <label className="label-field text-xs">Nhắc trước hạn (giờ, cách nhau dấu phẩy)</label>
+            <input
+              value={beforeHoursText}
+              onChange={(e) => setBeforeHoursText(e.target.value)}
+              placeholder="24, 3"
+              className="input-field"
+            />
+          </div>
+          <div>
+            <label className="label-field text-xs">Nhắc khi quá hạn (ngày, cách nhau dấu phẩy)</label>
+            <input
+              value={overdueDaysText}
+              onChange={(e) => setOverdueDaysText(e.target.value)}
+              placeholder="1, 3"
+              className="input-field"
+            />
+          </div>
+          <div className="flex items-end">
+            <button
+              onClick={() => saveReminderMut.mutate()}
+              disabled={saveReminderMut.isPending}
+              className="btn-primary w-full"
+            >
+              <Save className="h-4 w-4" />
+              Lưu lịch nhắc
+            </button>
+          </div>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {settings?.map((s) => (

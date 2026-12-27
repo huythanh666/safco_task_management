@@ -104,6 +104,13 @@ export const swaggerDocument = {
     '/deadlines/dashboard': {
       get: { tags: ['Deadlines'], summary: 'Dashboard 7 nhóm deadline', responses: { '200': { description: 'OK' } } },
     },
+    '/tasks/{taskId}/reminders': {
+      get: { tags: ['Deadlines'], summary: 'Danh sách lịch nhắc tự động của công việc', responses: { '200': { description: 'OK' } } },
+    },
+    '/settings/reminders': {
+      get: { tags: ['Deadlines'], summary: 'Xem cấu hình lịch nhắc tự động', responses: { '200': { description: 'OK' } } },
+      put: { tags: ['Deadlines'], summary: 'Cập nhật cấu hình lịch nhắc tự động (SUPER_ADMIN)', responses: { '200': { description: 'OK' } } },
+    },
     '/notifications': {
       get: { tags: ['Notifications'], summary: 'Danh sách thông báo in-app', responses: { '200': { description: 'OK' } } },
     },

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { approvalsApi, commentsApi, departmentsApi, subtasksApi, tasksApi } from '../api/endpoints';
+import { approvalsApi, commentsApi, deadlinesApi, departmentsApi, subtasksApi, tasksApi } from '../api/endpoints';
 import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
 import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
@@ -71,6 +71,12 @@ export function TaskDetailPage() {
   const { data: comments } = useQuery({
     queryKey: ['tasks', taskId, 'comments'],
     queryFn: () => commentsApi.listByTask(taskId),
+    enabled: !!taskId,
+  });
+
+  const { data: reminders } = useQuery({
+    queryKey: ['tasks', taskId, 'reminders'],
+    queryFn: () => deadlinesApi.listTaskReminders(taskId),
     enabled: !!taskId,
   });
 
@@ -476,6 +482,39 @@ export function TaskDetailPage() {
           </div>
 
           {/* Extension History */}
+          <div className="card p-5 space-y-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+              Lịch nhắc tự động ({reminders?.length ?? 0})
+            </h2>
+            {!reminders?.length ? (
+              <p className="text-xs text-slate-500">Chưa có lịch nhắc tự động.</p>
+            ) : (
+              <div className="max-h-56 space-y-2 overflow-y-auto pr-1 text-xs">
+                {reminders.map((r) => (
+                  <div key={r.id} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2">
+                    <div>
+                      <div className="font-semibold text-slate-800">{r.reminderType}</div>
+                      <div className="text-[11px] text-slate-500">{formatVnDateTime(r.scheduledAt)}</div>
+                    </div>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        r.status === 'SENT'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : r.status === 'SCHEDULED'
+                          ? 'bg-blue-100 text-blue-700'
+                          : r.status === 'FAILED'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {r.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="card p-5 space-y-3">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
               Lịch sử gia hạn ({task.approvals?.length ?? 0})

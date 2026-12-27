@@ -314,6 +314,28 @@ export interface HolidayItem {
   isRecurring: boolean;
 }
 
+export interface TaskReminderItem {
+  id: number;
+  taskId: number;
+  subtaskId: number | null;
+  reminderType: string;
+  scheduledAt: string;
+  status: 'SCHEDULED' | 'SENT' | 'CANCELLED' | 'FAILED';
+  sentAt: string | null;
+  cancelledAt: string | null;
+  retryCount: number;
+  targetUser: UserMini;
+  subtask?: { id: number; subtaskCode: string; title: string } | null;
+}
+
+export interface ReminderScheduleConfig {
+  assignedImmediate: boolean;
+  unacceptedWorkingHours: number;
+  beforeDeadlineHours: number[];
+  atDeadline: boolean;
+  overdueDays: number[];
+}
+
 export interface SystemSettingItem {
   id: number;
   settingKey: string;

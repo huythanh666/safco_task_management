@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
+import { closeReminderQueue } from '../src/jobs/reminder.queue';
 import { getStorageProvider } from '../src/providers/storage.provider';
 
 const app = createApp();
@@ -63,6 +64,7 @@ describe('Phase 4 File Management & Security Integration Tests', () => {
     if (taskId) {
       await prisma.task.delete({ where: { id: taskId } });
     }
+    await closeReminderQueue();
     await prisma.$disconnect();
   });
 

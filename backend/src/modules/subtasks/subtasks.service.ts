@@ -1,5 +1,6 @@
-import { NotificationType, TaskHistoryAction, TaskPriority, TaskStatus } from '@prisma/client';
+import { NotificationType, ReminderType, TaskHistoryAction, TaskPriority, TaskStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { ReminderScheduler } from '../../jobs/reminder.scheduler';
 import { AuthUser } from '../../middlewares/auth';
 import {
   computeDeadlineState,
@@ -181,6 +182,14 @@ export class SubtasksService {
       return created.id;
     });
 
+    await ReminderScheduler.scheduleForTask({
+      taskId: parent.id,
+      subtaskId,
+      targetUserId: input.assignedTo,
+      assignedAt: new Date(),
+      deadline: input.deadline,
+    });
+
     return this.getById(user, subtaskId);
   }
 
@@ -268,6 +277,12 @@ export class SubtasksService {
         },
         tx
       );
+    });
+
+    await ReminderScheduler.cancelReminders({
+      taskId: subtask.parentTaskId,
+      subtaskId,
+      onlyTypes: [ReminderType.UNACCEPTED_2H],
     });
 
     return this.getById(user, subtaskId);
@@ -429,6 +444,8 @@ export class SubtasksService {
         tx
       );
     });
+
+    await ReminderScheduler.cancelReminders({ taskId: subtask.parentTaskId, subtaskId });
 
     return this.getById(user, subtaskId);
   }

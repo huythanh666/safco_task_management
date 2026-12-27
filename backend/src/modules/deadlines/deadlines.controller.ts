@@ -38,4 +38,31 @@ export class DeadlinesController {
       next(err);
     }
   }
+
+  static async listTaskReminders(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await DeadlinesService.listTaskReminders(req.user!, Number(req.params.taskId));
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async getReminderSchedule(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await DeadlinesService.getReminderSchedule();
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateReminderSchedule(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await DeadlinesService.updateReminderSchedule(req.body, req.user!.id, res.locals.requestId);
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
 }

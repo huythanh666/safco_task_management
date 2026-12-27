@@ -1,5 +1,6 @@
-import { TaskStatus } from '@prisma/client';
+import { Prisma, TaskStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
+import { DEFAULT_REMINDER_CONFIG, ReminderScheduleConfig } from '../../jobs/reminder.scheduler';
 import { AuthUser } from '../../middlewares/auth';
 import {
   computeDeadlineState,
@@ -7,7 +8,10 @@ import {
   computeIsOverdue,
   getVnDayBoundsUtc,
 } from '../../utils/date';
-import { buildTaskScopeWhere } from '../tasks/task.policy';
+import { NotFoundError } from '../../utils/errors';
+import { AuditService } from '../audit/audit.service';
+import { assertCanViewTask, buildTaskScopeWhere } from '../tasks/task.policy';
+import { TasksRepository } from '../tasks/tasks.repository';
 
 export class DeadlinesService {
   static async getDashboard(user: AuthUser) {
@@ -91,5 +95,60 @@ export class DeadlinesService {
 
   static deleteHoliday(id: number) {
     return prisma.holiday.delete({ where: { id } });
+  }
+
+  static async listTaskReminders(user: AuthUser, taskId: number) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+    assertCanViewTask(user, task);
+
+    return prisma.taskReminder.findMany({
+      where: { taskId },
+      orderBy: { scheduledAt: 'asc' },
+      include: {
+        targetUser: { select: { id: true, employeeCode: true, fullName: true } },
+        subtask: { select: { id: true, subtaskCode: true, title: true } },
+      },
+    });
+  }
+
+  static async getReminderSchedule(): Promise<ReminderScheduleConfig> {
+    const row = await prisma.systemSetting.findUnique({ where: { settingKey: 'reminder_schedule' } });
+    return {
+      ...DEFAULT_REMINDER_CONFIG,
+      ...((row?.settingValue as Partial<ReminderScheduleConfig>) ?? {}),
+    };
+  }
+
+  static async updateReminderSchedule(
+    config: ReminderScheduleConfig,
+    actorId: number,
+    requestId?: string
+  ): Promise<ReminderScheduleConfig> {
+    await prisma.systemSetting.upsert({
+      where: { settingKey: 'reminder_schedule' },
+      update: {
+        settingValue: config as unknown as Prisma.InputJsonValue,
+        updatedBy: actorId,
+      },
+      create: {
+        settingKey: 'reminder_schedule',
+        category: 'REMINDER_SCHEDULE',
+        description: 'Lịch nhắc deadline tự động',
+        settingValue: config as unknown as Prisma.InputJsonValue,
+        updatedBy: actorId,
+      },
+    });
+
+    await AuditService.log({
+      actorId,
+      action: 'REMINDER_SCHEDULE_UPDATED',
+      resourceType: 'SystemSetting',
+      resourceId: 'reminder_schedule',
+      requestId,
+      metadata: config as unknown as Record<string, unknown>,
+    });
+
+    return config;
   }
 }

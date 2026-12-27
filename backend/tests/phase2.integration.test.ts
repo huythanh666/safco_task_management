@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { prisma } from '../src/config/prisma';
+import { closeReminderQueue } from '../src/jobs/reminder.queue';
 
 const app = createApp();
 
@@ -51,6 +52,7 @@ describe('Phase 2 Core Backend Integration Tests', () => {
     if (createdTaskIds.length > 0) {
       await prisma.task.deleteMany({ where: { id: { in: createdTaskIds } } });
     }
+    await closeReminderQueue();
     await prisma.$disconnect();
   });
 
