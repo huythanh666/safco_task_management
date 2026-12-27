@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Lock, Mail, Shield } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, Shield } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
@@ -16,18 +16,19 @@ const loginSchema = z.object({
 type LoginForm = z.infer<typeof loginSchema>;
 
 const DEMO_ACCOUNTS = [
-  { label: 'LÊ HOÀNG GIANG (SSS)', email: 'lehoanggiang@safco.vn' },
-  { label: 'TỐNG PHƯỚC THÀNH (SS)', email: 'tongphuocthanh@safco.vn' },
-  { label: 'NG. THỊ NGUYÊN ĐOAN (S - KT)', email: 'nguyenthinhuyendoan@safco.vn' },
-  { label: 'PHAN THỊ MỘNG AN (S - KD)', email: 'phanthimongan@safco.vn' },
-  { label: 'NGUYỄN HUY THÀNH (IT)', email: 'nguyenhuythanh@safco.vn' },
-  { label: 'Admin Hệ thống', email: 'admin@safco.vn' },
+  { label: 'LÊ HOÀNG GIANG', tag: 'SSS', email: 'lehoanggiang@safco.vn' },
+  { label: 'TỐNG PHƯỚC THÀNH', tag: 'SS', email: 'tongphuocthanh@safco.vn' },
+  { label: 'NG. THỊ NGUYÊN ĐOAN', tag: 'S • KT', email: 'nguyenthinhuyendoan@safco.vn' },
+  { label: 'PHAN THỊ MỘNG AN', tag: 'S • KD', email: 'phanthimongan@safco.vn' },
+  { label: 'NGUYỄN HUY THÀNH', tag: 'IT', email: 'nguyenhuythanh@safco.vn' },
+  { label: 'Admin Hệ thống', tag: 'ADMIN', email: 'admin@safco.vn' },
 ];
 
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const {
     register,
@@ -50,14 +51,18 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-slate-900 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-2xl">
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 p-4">
+      <div className="w-full max-w-md rounded-2xl border border-navy-100/20 bg-white p-8 shadow-2xl">
         <div className="mb-6 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-navy-900 text-lg font-bold text-white shadow">
-            SF
-          </div>
-          <h1 className="mt-4 text-xl font-bold text-slate-900">SAFCO Giao Việc</h1>
-          <p className="mt-1 text-sm text-slate-500">Hệ thống Quản lý Giao việc & Tiến độ Doanh nghiệp</p>
+          <img
+            src="/safco-logo.png"
+            alt="SAFCO Fine Foods"
+            className="mx-auto h-14 w-auto object-contain"
+          />
+          <h1 className="mt-4 text-lg font-bold text-navy-900">Hệ thống Quản lý Giao việc</h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Điều phối công việc, theo dõi deadline &amp; nhắc việc tự động qua Zalo Bot
+          </p>
         </div>
 
         {error && (
@@ -74,7 +79,7 @@ export function LoginPage() {
               <input
                 type="email"
                 {...register('email')}
-                placeholder="name@safco.vn"
+                placeholder="tennhanvien@safco.vn"
                 className="input-field pl-9"
               />
             </div>
@@ -86,11 +91,20 @@ export function LoginPage() {
             <div className="relative">
               <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 {...register('password')}
                 placeholder="••••••••"
-                className="input-field pl-9"
+                className="input-field pl-9 pr-9"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((s) => !s)}
+                className="absolute right-2.5 top-2.5 text-slate-400 hover:text-navy-700"
+                tabIndex={-1}
+                title={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
             {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password.message}</p>}
           </div>
@@ -101,9 +115,9 @@ export function LoginPage() {
         </form>
 
         {import.meta.env.DEV && (
-          <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <Shield className="h-3.5 w-3.5 text-navy-700" />
+          <div className="mt-6 rounded-xl border border-navy-100 bg-navy-50/50 p-3.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-navy-800">
+              <Shield className="h-3.5 w-3.5 text-leaf-600" />
               Điền nhanh tài khoản thử nghiệm (Dev):
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -115,9 +129,10 @@ export function LoginPage() {
                     setValue('email', acc.email);
                     setValue('password', 'Safco@2026');
                   }}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs font-medium text-slate-700 hover:border-navy-400 hover:bg-navy-50"
+                  className="flex flex-col rounded-lg border border-navy-100 bg-white px-2.5 py-1.5 text-left transition hover:border-leaf-500 hover:bg-leaf-50/50"
                 >
-                  {acc.label}
+                  <span className="truncate text-xs font-semibold text-slate-800">{acc.label}</span>
+                  <span className="text-[10px] font-medium text-navy-700">{acc.tag}</span>
                 </button>
               ))}
             </div>

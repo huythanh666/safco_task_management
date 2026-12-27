@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { PlusCircle, Search } from 'lucide-react';
+import { PlusCircle, RotateCcw, Search } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { departmentsApi, tasksApi } from '../api/endpoints';
@@ -51,6 +51,56 @@ export function TaskListPage() {
             <PlusCircle className="h-4 w-4" />
             Giao việc mới
           </Link>
+        )}
+      </div>
+
+      {/* Quick filter pills UX */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          { label: 'Tất cả', st: '', dl: '' },
+          { label: 'Chờ tiếp nhận', st: 'PENDING_ACCEPTANCE', dl: '' },
+          { label: 'Đang thực hiện', st: 'IN_PROGRESS', dl: '' },
+          { label: 'Chờ phê duyệt', st: 'SUBMITTED', dl: '' },
+          { label: 'Yêu cầu sửa', st: 'REVISION_REQUIRED', dl: '' },
+          { label: 'Quá hạn', st: '', dl: 'OVERDUE' },
+          { label: 'Hoàn thành', st: 'COMPLETED', dl: '' },
+        ].map((pill) => {
+          const active = status === pill.st && deadlineState === pill.dl;
+          return (
+            <button
+              key={pill.label}
+              type="button"
+              onClick={() => {
+                setStatus(pill.st);
+                setDeadlineState(pill.dl);
+                setPage(1);
+              }}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                active
+                  ? 'border-navy-700 bg-navy-700 text-white shadow-xs'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-navy-300 hover:bg-navy-50'
+              }`}
+            >
+              {pill.label}
+            </button>
+          );
+        })}
+        {(search || status || priority || departmentId || deadlineState) && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setStatus('');
+              setPriority('');
+              setDepartmentId('');
+              setDeadlineState('');
+              setPage(1);
+            }}
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Xóa bộ lọc
+          </button>
         )}
       </div>
 

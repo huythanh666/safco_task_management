@@ -1,11 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Paperclip, UserCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Clock, Paperclip, UserCheck } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
 import { departmentsApi, filesApi, tasksApi, usersApi } from '../api/endpoints';
+import { EmployeePicker } from '../components/ui/EmployeePicker';
 import { ErrorAlert, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { BorrowConfirmDetails } from '../types';
@@ -47,6 +48,15 @@ const createTaskSchema = z
 
 type CreateTaskForm = z.infer<typeof createTaskSchema>;
 
+function getVnPresetDate(daysOffset: number, hour = 17, minute = 0): string {
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000);
+  const targetVn = new Date(
+    Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate() + daysOffset, hour, minute, 0)
+  );
+  const targetUtc = new Date(targetVn.getTime() - 7 * 3600 * 1000);
+  return toLocalDateTimeInputValue(targetUtc);
+}
+
 export function CreateTaskPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -66,11 +76,12 @@ export function CreateTaskPage() {
   });
 
   const defaultStart = toLocalDateTimeInputValue(new Date());
-  const defaultDeadline = toLocalDateTimeInputValue(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
+  const defaultDeadline = getVnPresetDate(3, 17, 0);
 
   const {
     register,
     watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<CreateTaskForm>({
@@ -78,14 +89,16 @@ export function CreateTaskPage() {
     defaultValues: {
       assignmentType: 'DIRECT',
       priority: 'MEDIUM',
+      mainAssigneeId: '',
+      assignedDepartmentId: '',
       startDate: defaultStart,
       deadline: defaultDeadline,
     },
   });
 
   const assignmentType = watch('assignmentType');
+  const mainAssigneeId = watch('mainAssigneeId') || '';
 
-  // Filter employees strictly lower in hierarchy than current user (unless SSS / SUPER_ADMIN)
   const myRank = user ? HIERARCHY_RANK[user.hierarchyLevel] : 1;
   const myDeptIds = useMemo(() => new Set(user?.departments.map((d) => d.id) ?? []), [user]);
   const isCompanyWide =
@@ -151,7 +164,7 @@ export function CreateTaskPage() {
           Quay lại
         </Link>
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Giao việc mới</h1>
+          <h1 className="text-xl font-bold text-navy-900">Giao việc mới</h1>
           <p className="text-sm text-slate-500">
             Cấp trên ({user?.hierarchyLevel}) có thể giao trực tiếp cho cá nhân hoặc giao về phòng ban
           </p>
@@ -166,21 +179,25 @@ export function CreateTaskPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label
               className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-                assignmentType === 'DIRECT' ? 'border-navy-700 bg-navy-50/60' : 'border-slate-200'
+                assignmentType === 'DIRECT'
+                  ? 'border-navy-600 bg-navy-50/70 ring-1 ring-navy-600/20'
+                  : 'border-slate-200 hover:border-navy-300'
               }`}
             >
-              <input type="radio" value="DIRECT" {...register('assignmentType')} className="mt-1" />
+              <input type="radio" value="DIRECT" {...register('assignmentType')} className="mt-1 accent-navy-700" />
               <div>
                 <div className="text-sm font-semibold text-slate-900">Giao trực tiếp cá nhân</div>
-                <div className="text-xs text-slate-500">Nhân sự nhận thông báo, thực hiện và nộp trực tiếp</div>
+                <div className="text-xs text-slate-500">Chọn phòng ban (tùy chọn) hoặc gõ tìm nhanh tên nhân sự</div>
               </div>
             </label>
             <label
               className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
-                assignmentType === 'DEPARTMENT' ? 'border-navy-700 bg-navy-50/60' : 'border-slate-200'
+                assignmentType === 'DEPARTMENT'
+                  ? 'border-navy-600 bg-navy-50/70 ring-1 ring-navy-600/20'
+                  : 'border-slate-200 hover:border-navy-300'
               }`}
             >
-              <input type="radio" value="DEPARTMENT" {...register('assignmentType')} className="mt-1" />
+              <input type="radio" value="DEPARTMENT" {...register('assignmentType')} className="mt-1 accent-navy-700" />
               <div>
                 <div className="text-sm font-semibold text-slate-900">Giao cho Phòng ban</div>
                 <div className="text-xs text-slate-500">Quản lý (cấp S) của phòng ban sẽ phân công lại cho cấp dưới</div>
@@ -201,7 +218,7 @@ export function CreateTaskPage() {
         </div>
 
         <div>
-          <label className="label-field">Mô tả chi tiết & yêu cầu đầu ra</label>
+          <label className="label-field">Mô tả chi tiết &amp; yêu cầu đầu ra</label>
           <textarea
             rows={4}
             {...register('description')}
@@ -210,45 +227,36 @@ export function CreateTaskPage() {
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {assignmentType === 'DIRECT' ? (
-            <div>
-              <label className="label-field">Nhân sự thực hiện *</label>
-              <select {...register('mainAssigneeId')} className="input-field">
-                <option value="">-- Chọn nhân sự --</option>
-                {assignableEmployees.map((u) => {
-                  const deptName = u.departments[0]?.name ?? 'Chưa phân phòng';
-                  const isOtherDept =
-                    !isCompanyWide && !u.departments.some((d) => myDeptIds.has(d.id));
-                  return (
-                    <option key={u.id} value={u.id}>
-                      {u.fullName} ({u.jobTitle ?? u.hierarchyLevel}) — {deptName}
-                      {isOtherDept ? ' [Mượn người]' : ''}
-                    </option>
-                  );
-                })}
-              </select>
-              {errors.mainAssigneeId && (
-                <p className="mt-1 text-xs text-rose-600">{errors.mainAssigneeId.message}</p>
-              )}
-            </div>
-          ) : (
-            <div>
-              <label className="label-field">Phòng ban phụ trách *</label>
-              <select {...register('assignedDepartmentId')} className="input-field">
-                <option value="">-- Chọn phòng ban --</option>
-                {departments?.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.memberCount} nhân sự)
-                  </option>
-                ))}
-              </select>
-              {errors.assignedDepartmentId && (
-                <p className="mt-1 text-xs text-rose-600">{errors.assignedDepartmentId.message}</p>
-              )}
-            </div>
-          )}
+        {/* Assignment Target: 2-way Employee Picker OR Department Select */}
+        {assignmentType === 'DIRECT' ? (
+          <div className="rounded-xl border border-navy-100 bg-navy-50/30 p-4">
+            <EmployeePicker
+              employees={assignableEmployees}
+              departments={departments ?? []}
+              value={mainAssigneeId}
+              onChange={(empId) => setValue('mainAssigneeId', empId, { shouldValidate: true })}
+              ownDepartmentIds={isCompanyWide ? null : myDeptIds}
+              error={errors.mainAssigneeId?.message}
+            />
+          </div>
+        ) : (
+          <div>
+            <label className="label-field">Phòng ban phụ trách *</label>
+            <select {...register('assignedDepartmentId')} className="input-field">
+              <option value="">-- Chọn phòng ban --</option>
+              {departments?.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.memberCount} nhân sự)
+                </option>
+              ))}
+            </select>
+            {errors.assignedDepartmentId && (
+              <p className="mt-1 text-xs text-rose-600">{errors.assignedDepartmentId.message}</p>
+            )}
+          </div>
+        )}
 
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div>
             <label className="label-field">Độ ưu tiên *</label>
             <select {...register('priority')} className="input-field">
@@ -258,18 +266,38 @@ export function CreateTaskPage() {
               <option value="URGENT">Khẩn cấp</option>
             </select>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="label-field">Thời điểm bắt đầu (Giờ VN) *</label>
             <input type="datetime-local" {...register('startDate')} className="input-field" />
           </div>
           <div>
-            <label className="label-field">Hạn hoàn thành — Deadline (Giờ VN) *</label>
+            <label className="label-field">Hạn hoàn thành — Deadline *</label>
             <input type="datetime-local" {...register('deadline')} className="input-field" />
             {errors.deadline && <p className="mt-1 text-xs text-rose-600">{errors.deadline.message}</p>}
           </div>
+        </div>
+
+        {/* Quick Deadline Presets UX */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1 font-medium text-slate-500">
+            <Clock className="h-3.5 w-3.5 text-navy-600" />
+            Chọn nhanh hạn:
+          </span>
+          {[
+            { label: 'Hôm nay 17:00', value: getVnPresetDate(0, 17, 0) },
+            { label: 'Ngày mai 17:00', value: getVnPresetDate(1, 17, 0) },
+            { label: '+3 ngày (17:00)', value: getVnPresetDate(3, 17, 0) },
+            { label: '+1 tuần (17:00)', value: getVnPresetDate(7, 17, 0) },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => setValue('deadline', preset.value, { shouldValidate: true })}
+              className="rounded-full border border-navy-200 bg-white px-3 py-1 font-medium text-navy-800 transition hover:border-leaf-500 hover:bg-leaf-50"
+            >
+              {preset.label}
+            </button>
+          ))}
         </div>
 
         <div>
@@ -281,7 +309,7 @@ export function CreateTaskPage() {
             type="file"
             multiple
             onChange={(e) => setInitialFiles(e.target.files ? Array.from(e.target.files) : [])}
-            className="block w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-navy-900 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white"
+            className="block w-full rounded-lg border border-slate-300 bg-slate-50 p-2 text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-navy-700 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-navy-800"
           />
           {initialFiles.length > 0 && (
             <p className="mt-1 text-xs text-slate-500">

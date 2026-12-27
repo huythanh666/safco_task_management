@@ -130,8 +130,8 @@ export function DashboardPage() {
                   <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                   <Tooltip />
                   <Legend />
-                  <Bar dataKey="total" name="Tổng việc" fill="#1e3a5f" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="completed" name="Hoàn thành" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="total" name="Tổng việc" fill="#145B3A" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="completed" name="Hoàn thành" fill="#6FB33F" radius={[4, 4, 0, 0]} />
                   <Bar dataKey="overdue" name="Quá hạn" fill="#e11d48" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>

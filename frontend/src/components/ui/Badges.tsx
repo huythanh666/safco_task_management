@@ -70,7 +70,7 @@ export function ProgressBar({ value }: { value: number }) {
       <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
         <div
           className={`h-full rounded-full transition-all ${
-            clamped === 100 ? 'bg-emerald-500' : clamped >= 50 ? 'bg-blue-600' : 'bg-amber-500'
+            clamped === 100 ? 'bg-leaf-500' : clamped >= 50 ? 'bg-navy-600' : 'bg-amber-500'
           }`}
           style={{ width: `${clamped}%` }}
         />

@@ -16,9 +16,10 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { approvalsApi, commentsApi, deadlinesApi, subtasksApi, tasksApi, usersApi } from '../api/endpoints';
+import { approvalsApi, commentsApi, deadlinesApi, departmentsApi, subtasksApi, tasksApi, usersApi } from '../api/endpoints';
 import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
+import { EmployeePicker } from '../components/ui/EmployeePicker';
 import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { BorrowConfirmDetails, SubtaskItem, TaskPriority } from '../types';
@@ -85,6 +86,12 @@ export function TaskDetailPage() {
     enabled: !!taskId,
   });
 
+  const { data: departments } = useQuery({
+    queryKey: ['departments'],
+    queryFn: departmentsApi.list,
+    enabled: !!taskId,
+  });
+
   const { data: usersData } = useQuery({
     queryKey: ['users', 'all-subtask-assign'],
     queryFn: () => usersApi.list({ page: 1, limit: 100 }),
@@ -96,29 +103,20 @@ export function TaskDetailPage() {
     user?.hierarchyLevel === 'SS' ||
     user?.roles.includes('SUPER_ADMIN');
 
-  const { sameDeptSubordinates, otherDeptSubordinates } = useMemo(() => {
+  const eligibleSubordinates = useMemo(() => {
     const all = usersData?.items ?? [];
     const myRank = user ? HIERARCHY_RANK[user.hierarchyLevel] : 1;
-    const refDeptId = task?.assignedDepartmentId;
-    const myDeptIds = new Set(user?.departments.map((d) => d.id) ?? []);
-
-    const eligible = all.filter((emp) => {
+    return all.filter((emp) => {
       if (user?.roles.includes('SUPER_ADMIN') || user?.hierarchyLevel === 'SSS') return emp.id !== user?.id;
       return HIERARCHY_RANK[emp.hierarchyLevel] < myRank;
     });
+  }, [usersData, user]);
 
-    const same: typeof eligible = [];
-    const other: typeof eligible = [];
-    for (const emp of eligible) {
-      const empDepts = emp.departments.map((d) => d.id);
-      const inSame = refDeptId
-        ? empDepts.includes(refDeptId)
-        : empDepts.some((id) => myDeptIds.has(id));
-      if (inSame || isCompanyWide) same.push(emp);
-      else other.push(emp);
-    }
-    return { sameDeptSubordinates: same, otherDeptSubordinates: other };
-  }, [usersData, user, task?.assignedDepartmentId, isCompanyWide]);
+  const ownSubtaskDeptIds = useMemo(() => {
+    if (isCompanyWide) return null;
+    if (task?.assignedDepartmentId) return new Set([task.assignedDepartmentId]);
+    return new Set(user?.departments.map((d) => d.id) ?? []);
+  }, [isCompanyWide, task?.assignedDepartmentId, user]);
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['tasks', taskId] });
@@ -630,8 +628,24 @@ export function TaskDetailPage() {
               step={5}
               value={progressVal}
               onChange={(e) => setProgressVal(Number(e.target.value))}
-              className="w-full"
+              className="w-full accent-navy-700"
             />
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[25, 50, 75, 100].map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setProgressVal(v)}
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                    progressVal === v
+                      ? 'border-navy-700 bg-navy-700 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-navy-400'
+                  }`}
+                >
+                  {v}%
+                </button>
+              ))}
+            </div>
           </div>
           <div>
             <label className="label-field">Trạng thái thực hiện</label>
@@ -755,7 +769,12 @@ export function TaskDetailPage() {
         </div>
       </Modal>
 
-      <Modal open={showSubtaskModal} title="Chia công việc con cho nhân viên" onClose={() => setShowSubtaskModal(false)}>
+      <Modal
+        open={showSubtaskModal}
+        title="Chia công việc con cho nhân viên"
+        onClose={() => setShowSubtaskModal(false)}
+        maxWidth="max-w-2xl"
+      >
         <div className="space-y-4">
           <div>
             <label className="label-field">Tiêu đề công việc con *</label>
@@ -765,31 +784,16 @@ export function TaskDetailPage() {
             <label className="label-field">Mô tả</label>
             <textarea rows={3} value={subDesc} onChange={(e) => setSubDesc(e.target.value)} className="input-field" />
           </div>
+          <div className="rounded-xl border border-navy-100 bg-navy-50/30 p-3.5">
+            <EmployeePicker
+              employees={eligibleSubordinates}
+              departments={departments ?? []}
+              value={subAssigneeId}
+              onChange={setSubAssigneeId}
+              ownDepartmentIds={ownSubtaskDeptIds}
+            />
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="label-field">Nhân viên thực hiện *</label>
-              <select value={subAssigneeId} onChange={(e) => setSubAssigneeId(e.target.value)} className="input-field">
-                <option value="">-- Chọn nhân viên --</option>
-                {sameDeptSubordinates.length > 0 && (
-                  <optgroup label="Nhân sự cùng phòng ban">
-                    {sameDeptSubordinates.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.jobTitle ?? m.hierarchyLevel})
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {otherDeptSubordinates.length > 0 && (
-                  <optgroup label="Nhân sự phòng ban khác (Mượn người)">
-                    {otherDeptSubordinates.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName} ({m.jobTitle ?? m.hierarchyLevel}) — {m.departments[0]?.name ?? 'Phòng khác'} [Mượn người]
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </div>
             <div>
               <label className="label-field">Độ ưu tiên</label>
               <select value={subPriority} onChange={(e) => setSubPriority(e.target.value as TaskPriority)} className="input-field">
@@ -799,17 +803,17 @@ export function TaskDetailPage() {
                 <option value="URGENT">Khẩn cấp</option>
               </select>
             </div>
-          </div>
-          <div>
-            <label className="label-field">
-              Hạn hoàn thành (không vượt quá {formatVnDateTime(task.currentDeadline)}) *
-            </label>
-            <input
-              type="datetime-local"
-              value={subDeadline}
-              onChange={(e) => setSubDeadline(e.target.value)}
-              className="input-field"
-            />
+            <div>
+              <label className="label-field">
+                Hạn hoàn thành (≤ {formatVnDateTime(task.currentDeadline)}) *
+              </label>
+              <input
+                type="datetime-local"
+                value={subDeadline}
+                onChange={(e) => setSubDeadline(e.target.value)}
+                className="input-field"
+              />
+            </div>
           </div>
           <div className="flex justify-end gap-2">
             <button onClick={() => setShowSubtaskModal(false)} className="btn-secondary">

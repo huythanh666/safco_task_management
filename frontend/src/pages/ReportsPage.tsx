@@ -104,8 +104,8 @@ export function ReportsPage() {
                     <YAxis allowDecimals={false} />
                     <Tooltip />
                     <Legend />
-                    <Bar dataKey="total" name="Tổng việc" fill="#1e3a5f" />
-                    <Bar dataKey="onTime" name="Đúng hạn" fill="#10b981" />
+                    <Bar dataKey="total" name="Tổng việc" fill="#145B3A" />
+                    <Bar dataKey="onTime" name="Đúng hạn" fill="#6FB33F" />
                     <Bar dataKey="overdue" name="Quá hạn" fill="#e11d48" />
                   </BarChart>
                 </ResponsiveContainer>
