@@ -81,7 +81,7 @@ erDiagram
 
 | # | Tên bảng | Mục đích | Các cột chính |
 |---|---|---|---|
-| 1 | `users` | Tài khoản nhân viên, trưởng phòng, giám đốc, admin | `id`, `employee_code` (UNIQUE), `full_name`, `email` (UNIQUE), `phone`, `password_hash`, `avatar_url`, `status`, `last_login_at`, `deleted_at`, `created_at`, `updated_at` |
+| 1 | `users` | Tài khoản nhân viên, quản lý (`S`), quản đốc (`SS`), tổng giám đốc (`SSS`), admin | `id`, `employee_code` (UNIQUE), `full_name`, `job_title`, `hierarchy_level` (`SSS`/`SS`/`S`/`STAFF`), `email` (UNIQUE), `phone`, `password_hash`, `avatar_url`, `status`, `last_login_at`, `deleted_at`, `created_at`, `updated_at` |
 | 2 | `roles` | Vai trò hệ thống (`SUPER_ADMIN`, `DIRECTOR`, `DEPARTMENT_LEAD`, `EMPLOYEE`) | `id`, `code` (UNIQUE), `name`, `description`, `created_at`, `updated_at` |
 | 3 | `permissions` | Danh mục quyền chi tiết dạng `<module>:<action>` | `id`, `code` (UNIQUE), `module`, `description`, `created_at` |
 | 4 | `role_permissions` | Liên kết N-N giữa Vai trò và Quyền | `role_id`, `permission_id` (PK kép) |
@@ -96,7 +96,7 @@ erDiagram
 |---|---|---|---|
 | 9 | `tasks` | Bảng trung tâm lưu công việc cấp trực tiếp hoặc cấp phòng ban | `id`, `task_code` (UNIQUE), `title`, `description`, `assignment_type`, `created_by`, `assigned_department_id`, `main_assignee_id`, `priority`, `start_date`, `original_deadline`, `current_deadline`, `status`, `progress_percent`, `submission_note`, `version`, `accepted_at`, `submitted_at`, `completed_at`, `cancelled_at`, `deleted_at`, `created_at`, `updated_at` |
 | 10 | `task_assignees` | Danh sách người thực hiện / phối hợp / duyệt gắn với task (chống giao trùng) | `id`, `task_id`, `user_id`, `assignee_role`, `assigned_by`, `accepted_at`, `created_at` |
-| 11 | `task_subtasks` | Công việc con do Trưởng phòng chia nhỏ từ task phòng ban | `id`, `parent_task_id`, `subtask_code` (UNIQUE), `title`, `description`, `assigned_to`, `assigned_by`, `reviewer_id`, `priority`, `start_date`, `original_deadline`, `current_deadline`, `status`, `progress_percent`, `submission_note`, `review_comment`, `version`, `accepted_at`, `submitted_at`, `completed_at`, `deleted_at`, `created_at`, `updated_at` |
+| 11 | `task_subtasks` | Công việc con do cấp quản lý (`S`/`SS`/`SSS`) chia nhỏ từ task phòng ban | `id`, `parent_task_id`, `subtask_code` (UNIQUE), `title`, `description`, `assigned_to`, `assigned_by`, `reviewer_id`, `priority`, `start_date`, `original_deadline`, `current_deadline`, `status`, `progress_percent`, `submission_note`, `review_comment`, `is_borrowed`, `borrowed_from_dept_id`, `version`, `accepted_at`, `submitted_at`, `completed_at`, `deleted_at`, `created_at`, `updated_at` |
 | 12 | `task_files` | Metadata toàn bộ tệp đính kèm (không lưu binary trong MySQL) | `id`, `task_id`, `subtask_id`, `comment_id`, `uploaded_by`, `file_name`, `stored_name`, `storage_provider`, `storage_path`, `file_url`, `file_size`, `mime_type`, `sha256_hash`, `scan_status`, `file_category`, `deleted_at`, `created_at` |
 | 13 | `task_comments` | Bình luận, phản hồi theo chuỗi (threaded) và `@mention` | `id`, `task_id`, `subtask_id`, `parent_comment_id`, `author_id`, `content`, `mentioned_user_ids`, `is_edited`, `deleted_at`, `created_at`, `updated_at` |
 | 14 | `task_history` | Nhật ký bất biến mọi thay đổi của task & subtask (deadline, tiến độ, trạng thái, file, duyệt) | `id`, `task_id`, `subtask_id`, `actor_id`, `action_type`, `field_name`, `old_value`, `new_value`, `note`, `created_at` |

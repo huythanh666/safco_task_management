@@ -1,4 +1,4 @@
-import { RoleCode, UserStatus } from '@prisma/client';
+import { HierarchyLevel, RoleCode, UserStatus } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { prisma } from '../config/prisma';
 import { UnauthorizedError } from '../utils/errors';
@@ -8,6 +8,8 @@ export interface AuthUser {
   id: number;
   employeeCode: string;
   fullName: string;
+  jobTitle: string | null;
+  hierarchyLevel: HierarchyLevel;
   email: string;
   roles: RoleCode[];
   permissions: string[];
@@ -73,15 +75,26 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       }
     }
 
+    const departmentIds = user.departmentMembers.map((dm) => dm.departmentId);
+    const ledSet = new Set<number>(user.ledDepartments.map((d) => d.id));
+    // Every S-level manager in a department can manage & subdivide tasks assigned to that department
+    if (user.hierarchyLevel === HierarchyLevel.S) {
+      for (const did of departmentIds) {
+        ledSet.add(did);
+      }
+    }
+
     req.user = {
       id: user.id,
       employeeCode: user.employeeCode,
       fullName: user.fullName,
+      jobTitle: user.jobTitle,
+      hierarchyLevel: user.hierarchyLevel,
       email: user.email,
       roles,
       permissions: Array.from(permissionSet),
-      departmentIds: user.departmentMembers.map((dm) => dm.departmentId),
-      ledDepartmentIds: user.ledDepartments.map((d) => d.id),
+      departmentIds,
+      ledDepartmentIds: Array.from(ledSet),
     };
 
     next();

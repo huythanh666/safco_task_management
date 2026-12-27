@@ -43,7 +43,7 @@ export function DashboardPage() {
   if (error || !dashboard) return <ErrorAlert message={extractApiError(error)} />;
 
   const { kpis, departmentPerformance, leadSummary, roleView } = dashboard;
-  const canCreate = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR']);
+  const canCreate = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
 
   const kpiCards = [
     { label: 'Tổng công việc', value: kpis.totalTasks, icon: FolderKanban, color: 'text-navy-900 bg-navy-50' },

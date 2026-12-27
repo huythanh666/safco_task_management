@@ -1,4 +1,4 @@
-import { RoleCode, UserStatus } from '@prisma/client';
+import { HierarchyLevel, RoleCode, UserStatus } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../../config/prisma';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
@@ -10,6 +10,8 @@ function mapUser(u: NonNullable<Awaited<ReturnType<typeof UsersRepository.findBy
     id: u.id,
     employeeCode: u.employeeCode,
     fullName: u.fullName,
+    jobTitle: u.jobTitle,
+    hierarchyLevel: u.hierarchyLevel,
     email: u.email,
     phone: u.phone,
     avatarUrl: u.avatarUrl,
@@ -33,6 +35,7 @@ export class UsersService {
     search?: string;
     departmentId?: number;
     role?: RoleCode;
+    hierarchyLevel?: HierarchyLevel;
     status?: UserStatus;
   }) {
     const { items, total } = await UsersRepository.list(params);
@@ -49,6 +52,8 @@ export class UsersService {
     input: {
       employeeCode: string;
       fullName: string;
+      jobTitle?: string | null;
+      hierarchyLevel?: HierarchyLevel;
       email: string;
       phone?: string | null;
       password: string;
@@ -84,6 +89,8 @@ export class UsersService {
         data: {
           employeeCode: input.employeeCode,
           fullName: input.fullName,
+          jobTitle: input.jobTitle ?? null,
+          hierarchyLevel: input.hierarchyLevel ?? HierarchyLevel.STAFF,
           email: input.email,
           phone: input.phone ?? null,
           passwordHash,
@@ -125,6 +132,8 @@ export class UsersService {
     id: number,
     input: {
       fullName?: string;
+      jobTitle?: string | null;
+      hierarchyLevel?: HierarchyLevel;
       phone?: string | null;
       avatarUrl?: string | null;
       status?: UserStatus;
@@ -146,6 +155,8 @@ export class UsersService {
         where: { id },
         data: {
           ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+          ...(input.jobTitle !== undefined ? { jobTitle: input.jobTitle } : {}),
+          ...(input.hierarchyLevel !== undefined ? { hierarchyLevel: input.hierarchyLevel } : {}),
           ...(input.phone !== undefined ? { phone: input.phone } : {}),
           ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
           ...(input.status !== undefined ? { status: input.status } : {}),

@@ -50,17 +50,19 @@ npm run dev
 npm test
 ```
 
-### Tài khoản mẫu sau khi seed (mật khẩu chung: `Safco@2026`)
+### Tài khoản mẫu sau khi seed (mật khẩu chung: `Safco@2026`, đủ 28 nhân sự & 4 phòng ban)
 
-| Vai trò | Email | Phòng ban |
-|---|---|---|
-| `SUPER_ADMIN` | `admin@safco.vn` | Phòng CNTT |
-| `DIRECTOR` | `giamdoc@safco.vn` | Ban Giám Đốc |
-| `DEPARTMENT_LEAD` | `truongphong.it@safco.vn` | Trưởng phòng CNTT |
-| `DEPARTMENT_LEAD` | `truongphong.cungung@safco.vn` | Trưởng phòng Cung ứng |
-| `EMPLOYEE` | `nhanvien1@safco.vn` | Phòng CNTT |
-| `EMPLOYEE` | `nhanvien2@safco.vn` | Phòng CNTT |
-| `EMPLOYEE` | `nhanvien.cungung@safco.vn` | Phòng Cung ứng |
+| Cấp bậc | Vai trò | Họ tên | Email | Phòng ban |
+|---|---|---|---|---|
+| `SSS` | Tổng giám đốc | `LÊ HOÀNG GIANG` | `lehoanggiang@safco.vn` | BAN GIÁM ĐỐC |
+| `SS` | Quản đốc xưởng | `TỐNG PHƯỚC THÀNH` | `tongphuocthanh@safco.vn` | BAN GIÁM ĐỐC |
+| `S` | Trưởng nhóm kế toán | `NGUYỄN THỊ NGUYÊN ĐOAN` | `nguyenthinhuyendoan@safco.vn` | PHÒNG KẾ TOÁN - TỔNG HỢP |
+| `S` | Quản lý (Cung ứng) | `PHAN THỊ MỘNG AN` | `phanthimongan@safco.vn` | PHÒNG KINH DOANH |
+| `S` | Quản lý (Nhận đơn) | `NGUYỄN THỊ LAN HƯỜNG` | `nguyenthilanhuong@safco.vn` | PHÒNG KINH DOANH |
+| `S` | Quản lý (Kinh doanh) | `MÃ TRÍ HẢI` | `matrihai@safco.vn` | PHÒNG KINH DOANH |
+| `S` | Phó quản đốc | `PHẠM THỊ HỒNG HOA` | `phamthihonghoa@safco.vn` | PHÒNG KINH DOANH |
+| `Cấp dưới` | IT / Nhân viên | `NGUYỄN HUY THÀNH` | `nguyenhuythanh@safco.vn` | PHÒNG KẾ TOÁN - TỔNG HỢP |
+| `ADMIN` | Quản trị kỹ thuật | `Quản trị Hệ thống` | `admin@safco.vn` | Hệ thống |
 
 ## Kiến trúc công nghệ (Tech Stack)
 

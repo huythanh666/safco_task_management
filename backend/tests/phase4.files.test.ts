@@ -38,9 +38,9 @@ describe('Phase 4 File Management & Security Integration Tests', () => {
   const storedPathsToClean: string[] = [];
 
   beforeAll(async () => {
-    director = await loginAs('giamdoc@safco.vn');
-    emp1 = await loginAs('nhanvien1@safco.vn');
-    emp2 = await loginAs('nhanvien2@safco.vn');
+    director = await loginAs('lehoanggiang@safco.vn');
+    emp1 = await loginAs('votruonglam@safco.vn');
+    emp2 = await loginAs('nguyenhuynhlam@safco.vn');
 
     const res = await request(app)
       .post('/api/v1/tasks')

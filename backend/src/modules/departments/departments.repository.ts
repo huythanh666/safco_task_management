@@ -26,6 +26,8 @@ export class DepartmentsRepository {
                 id: true,
                 employeeCode: true,
                 fullName: true,
+                jobTitle: true,
+                hierarchyLevel: true,
                 email: true,
                 phone: true,
                 status: true,

@@ -23,7 +23,7 @@ router.get('/kanban', authenticate, TasksController.kanban);
 router.post(
   '/',
   authenticate,
-  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR),
+  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR, RoleCode.DEPARTMENT_LEAD),
   validate(createTaskSchema),
   TasksController.create
 );

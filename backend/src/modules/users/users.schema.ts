@@ -1,4 +1,4 @@
-import { RoleCode, UserStatus } from '@prisma/client';
+import { HierarchyLevel, RoleCode, UserStatus } from '@prisma/client';
 import { z } from 'zod';
 
 export const listUsersSchema = z.object({
@@ -8,6 +8,7 @@ export const listUsersSchema = z.object({
     search: z.string().trim().optional(),
     departmentId: z.coerce.number().int().positive().optional(),
     role: z.nativeEnum(RoleCode).optional(),
+    hierarchyLevel: z.nativeEnum(HierarchyLevel).optional(),
     status: z.nativeEnum(UserStatus).optional(),
   }),
 });
@@ -16,6 +17,8 @@ export const createUserSchema = z.object({
   body: z.object({
     employeeCode: z.string().min(2).max(50).trim(),
     fullName: z.string().min(2).max(150).trim(),
+    jobTitle: z.string().max(100).trim().optional().nullable(),
+    hierarchyLevel: z.nativeEnum(HierarchyLevel).default(HierarchyLevel.STAFF),
     email: z.string().email().trim().toLowerCase(),
     phone: z.string().max(30).trim().optional().nullable(),
     password: z.string().min(8, 'Mật khẩu tối thiểu 8 ký tự'),
@@ -29,6 +32,8 @@ export const updateUserSchema = z.object({
   params: z.object({ id: z.coerce.number().int().positive() }),
   body: z.object({
     fullName: z.string().min(2).max(150).trim().optional(),
+    jobTitle: z.string().max(100).trim().optional().nullable(),
+    hierarchyLevel: z.nativeEnum(HierarchyLevel).optional(),
     phone: z.string().max(30).trim().optional().nullable(),
     avatarUrl: z.string().max(500).optional().nullable(),
     status: z.nativeEnum(UserStatus).optional(),

@@ -11,6 +11,7 @@ import {
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ZaloService } from '../zalo/zalo.service';
+import { notifyManagersOfBorrowedEmployee, resolveAssignmentAndBorrow } from '../tasks/borrow.helper';
 import {
   assertCanViewTask,
   canManageDepartmentTask,
@@ -74,6 +75,7 @@ export class SubtasksService {
       priority: TaskPriority;
       startDate?: Date;
       deadline: Date;
+      confirmBorrow?: boolean;
     }
   ) {
     const parent = await TasksRepository.findByIdBasic(parentTaskId);
@@ -100,24 +102,13 @@ export class SubtasksService {
       throw new BadRequestError('Hạn hoàn thành công việc con phải lớn hơn thời điểm bắt đầu.');
     }
 
-    // Validate employee exists and belongs to the parent department (if department-assigned)
-    const assignee = await prisma.user.findFirst({
-      where: { id: input.assignedTo, deletedAt: null, status: 'ACTIVE' },
-      include: { departmentMembers: { select: { departmentId: true } } },
+    // Validate hierarchy + cross-department borrow confirmation rule
+    const { targetUser: assignee, borrow } = await resolveAssignmentAndBorrow({
+      actor: user,
+      targetUserId: input.assignedTo,
+      sourceDepartmentId: parent.assignedDepartmentId,
+      confirmBorrow: input.confirmBorrow ?? false,
     });
-    if (!assignee) {
-      throw new BadRequestError('Nhân viên được giao công việc con không tồn tại hoặc đã bị khóa.');
-    }
-    if (
-      parent.assignedDepartmentId &&
-      !isExecutive(user) &&
-      !assignee.departmentMembers.some((dm) => dm.departmentId === parent.assignedDepartmentId)
-    ) {
-      throw new ForbiddenError(
-        'Trưởng phòng chỉ được giao công việc con cho nhân viên thuộc phòng ban của mình.',
-        'EMPLOYEE_NOT_IN_DEPARTMENT'
-      );
-    }
 
     const subtaskId = await prisma.$transaction(async (tx) => {
       const subtaskCode = await SubtasksRepository.generateNextSubtaskCode(tx, parent.id, parent.taskCode);
@@ -137,6 +128,8 @@ export class SubtasksService {
           currentDeadline: input.deadline,
           status: TaskStatus.PENDING_ACCEPTANCE,
           progressPercent: 0,
+          isBorrowed: borrow.isBorrowed,
+          borrowedFromDeptId: borrow.borrowedFromDeptId,
         },
       });
 
@@ -163,8 +156,12 @@ export class SubtasksService {
             title: input.title,
             assignedTo: input.assignedTo,
             deadline: input.deadline.toISOString(),
+            isBorrowed: borrow.isBorrowed,
+            borrowedFromDeptId: borrow.borrowedFromDeptId,
           },
-          note: `Tạo công việc con ${subtaskCode} giao cho ${assignee.fullName}`,
+          note: borrow.isBorrowed
+            ? `[Mượn người từ ${borrow.borrowedFromDeptName}] Tạo công việc con ${subtaskCode} giao cho ${assignee.fullName}`
+            : `Tạo công việc con ${subtaskCode} giao cho ${assignee.fullName}`,
         },
       });
 
@@ -179,6 +176,21 @@ export class SubtasksService {
         },
         tx
       );
+
+      if (borrow.isBorrowed) {
+        await notifyManagersOfBorrowedEmployee(
+          {
+            actor: user,
+            taskId: parent.id,
+            subtaskId: created.id,
+            workCode: subtaskCode,
+            workTitle: input.title,
+            employeeName: assignee.fullName,
+            borrow,
+          },
+          tx
+        );
+      }
 
       return created.id;
     });
@@ -203,6 +215,18 @@ export class SubtasksService {
         isSubtask: true,
       }),
     });
+
+    if (borrow.isBorrowed) {
+      await notifyManagersOfBorrowedEmployee({
+        actor: user,
+        taskId: parent.id,
+        subtaskId,
+        workCode: createdSub.subtaskCode,
+        workTitle: createdSub.title,
+        employeeName: assignee.fullName,
+        borrow,
+      });
+    }
 
     return createdSub;
   }

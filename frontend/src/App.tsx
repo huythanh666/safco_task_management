@@ -61,7 +61,7 @@ export default function App() {
               <Route
                 path="/tasks/new"
                 element={
-                  <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR']}>
+                  <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']}>
                     <CreateTaskPage />
                   </ProtectedRoute>
                 }
@@ -70,7 +70,7 @@ export default function App() {
               <Route
                 path="/tasks/:id/edit"
                 element={
-                  <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR']}>
+                  <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']}>
                     <EditTaskPage />
                   </ProtectedRoute>
                 }

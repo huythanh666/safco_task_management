@@ -1,4 +1,25 @@
-import { ApprovalStatus, RoleCode, TaskPriority, TaskStatus } from '../types';
+import { ApprovalStatus, HierarchyLevel, RoleCode, TaskPriority, TaskStatus } from '../types';
+
+export const HIERARCHY_RANK: Record<HierarchyLevel, number> = {
+  SSS: 4,
+  SS: 3,
+  S: 2,
+  STAFF: 1,
+};
+
+export const HIERARCHY_LABELS: Record<HierarchyLevel, string> = {
+  SSS: 'SSS — Tổng giám đốc',
+  SS: 'SS — Quản đốc xưởng',
+  S: 'S — Quản lý',
+  STAFF: 'Cấp dưới (Nhân viên)',
+};
+
+export const HIERARCHY_COLORS: Record<HierarchyLevel, string> = {
+  SSS: 'bg-rose-100 text-rose-800 border-rose-200 font-bold',
+  SS: 'bg-purple-100 text-purple-800 border-purple-200 font-bold',
+  S: 'bg-amber-100 text-amber-800 border-amber-200 font-semibold',
+  STAFF: 'bg-slate-100 text-slate-600 border-slate-200',
+};
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {
   NEW: 'Mới tạo',
@@ -40,8 +61,8 @@ export const PRIORITY_COLORS: Record<TaskPriority, string> = {
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
   SUPER_ADMIN: 'Quản trị hệ thống',
-  DIRECTOR: 'Ban Giám Đốc',
-  DEPARTMENT_LEAD: 'Trưởng phòng',
+  DIRECTOR: 'Ban Giám Đốc (SSS / SS)',
+  DEPARTMENT_LEAD: 'Quản lý (S)',
   EMPLOYEE: 'Nhân viên',
 };
 
@@ -98,4 +119,18 @@ export function extractApiError(err: unknown, fallback = 'Đã xảy ra lỗi. V
   }
   if (err instanceof Error && err.message) return err.message;
   return fallback;
+}
+
+export function extractApiErrorInfo<T = unknown>(err: unknown): { code?: string; message: string; details?: T } {
+  if (err && typeof err === 'object' && 'response' in err) {
+    const resp = (err as { response?: { data?: { error?: { code?: string; message?: string; details?: T } } } }).response;
+    if (resp?.data?.error) {
+      return {
+        code: resp.data.error.code,
+        message: resp.data.error.message || 'Đã xảy ra lỗi.',
+        details: resp.data.error.details,
+      };
+    }
+  }
+  return { message: extractApiError(err) };
 }

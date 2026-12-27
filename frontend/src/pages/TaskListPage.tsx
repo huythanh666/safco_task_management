@@ -11,7 +11,7 @@ import { extractApiError, formatVnDateTime, PRIORITY_LABELS, STATUS_LABELS } fro
 
 export function TaskListPage() {
   const { hasAnyRole } = useAuth();
-  const canCreate = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR']);
+  const canCreate = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
 
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');

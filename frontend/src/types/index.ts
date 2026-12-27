@@ -1,4 +1,5 @@
 export type RoleCode = 'SUPER_ADMIN' | 'DIRECTOR' | 'DEPARTMENT_LEAD' | 'EMPLOYEE';
+export type HierarchyLevel = 'SSS' | 'SS' | 'S' | 'STAFF';
 export type UserStatus = 'ACTIVE' | 'INACTIVE' | 'LOCKED';
 export type AssignmentType = 'DIRECT' | 'DEPARTMENT';
 export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
@@ -20,6 +21,8 @@ export interface UserMini {
   id: number;
   employeeCode?: string;
   fullName: string;
+  jobTitle?: string | null;
+  hierarchyLevel?: HierarchyLevel;
   email?: string;
   avatarUrl?: string | null;
 }
@@ -36,6 +39,8 @@ export interface AuthUserProfile {
   id: number;
   employeeCode: string;
   fullName: string;
+  jobTitle: string | null;
+  hierarchyLevel: HierarchyLevel;
   email: string;
   phone: string | null;
   avatarUrl: string | null;
@@ -50,6 +55,8 @@ export interface EmployeeItem {
   id: number;
   employeeCode: string;
   fullName: string;
+  jobTitle: string | null;
+  hierarchyLevel: HierarchyLevel;
   email: string;
   phone: string | null;
   avatarUrl: string | null;
@@ -59,6 +66,23 @@ export interface EmployeeItem {
   roles: RoleCode[];
   departments: DepartmentMini[];
   ledDepartments: DepartmentMini[];
+}
+
+export interface BorrowConfirmDetails {
+  employee: {
+    id: number;
+    employeeCode: string;
+    fullName: string;
+    jobTitle: string | null;
+  };
+  targetDepartment: { id: number; name: string } | null;
+  targetManagers: Array<{
+    id: number;
+    fullName: string;
+    jobTitle: string | null;
+    departmentId: number;
+    departmentName: string;
+  }>;
 }
 
 export interface DepartmentItem {
@@ -92,6 +116,8 @@ export interface SubtaskItem {
   progressPercent: number;
   submissionNote: string | null;
   reviewComment: string | null;
+  isBorrowed?: boolean;
+  borrowedFromDeptId?: number | null;
   version: number;
   acceptedAt: string | null;
   submittedAt: string | null;

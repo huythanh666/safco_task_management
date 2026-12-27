@@ -10,6 +10,7 @@ export const createSubtaskSchema = z.object({
     priority: z.nativeEnum(TaskPriority).default(TaskPriority.MEDIUM),
     startDate: z.coerce.date().optional(),
     deadline: z.coerce.date(),
+    confirmBorrow: z.boolean().optional().default(false),
   }),
 });
 

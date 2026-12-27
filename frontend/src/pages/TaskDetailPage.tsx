@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   ArrowLeft,
   CalendarClock,
   CheckCircle,
@@ -10,21 +11,24 @@ import {
   Plus,
   RotateCcw,
   Send,
+  UserCheck,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { approvalsApi, commentsApi, deadlinesApi, departmentsApi, subtasksApi, tasksApi } from '../api/endpoints';
+import { approvalsApi, commentsApi, deadlinesApi, subtasksApi, tasksApi, usersApi } from '../api/endpoints';
 import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
 import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
-import { SubtaskItem, TaskPriority } from '../types';
+import { BorrowConfirmDetails, SubtaskItem, TaskPriority } from '../types';
 import {
   APPROVAL_STATUS_LABELS,
   extractApiError,
+  extractApiErrorInfo,
   formatVnDateTime,
   fromVnDateTimeInputToIso,
+  HIERARCHY_RANK,
   toLocalDateTimeInputValue,
 } from '../utils/format';
 
@@ -59,6 +63,7 @@ export function TaskDetailPage() {
   const [subAssigneeId, setSubAssigneeId] = useState('');
   const [subPriority, setSubPriority] = useState<TaskPriority>('MEDIUM');
   const [subDeadline, setSubDeadline] = useState('');
+  const [borrowSubPrompt, setBorrowSubPrompt] = useState<BorrowConfirmDetails | null>(null);
 
   const [commentText, setCommentText] = useState('');
 
@@ -80,11 +85,40 @@ export function TaskDetailPage() {
     enabled: !!taskId,
   });
 
-  const { data: deptDetail } = useQuery({
-    queryKey: ['departments', task?.assignedDepartmentId],
-    queryFn: () => departmentsApi.getById(task!.assignedDepartmentId!),
-    enabled: !!task?.assignedDepartmentId,
+  const { data: usersData } = useQuery({
+    queryKey: ['users', 'all-subtask-assign'],
+    queryFn: () => usersApi.list({ page: 1, limit: 100 }),
+    enabled: !!taskId,
   });
+
+  const isCompanyWide =
+    user?.hierarchyLevel === 'SSS' ||
+    user?.hierarchyLevel === 'SS' ||
+    user?.roles.includes('SUPER_ADMIN');
+
+  const { sameDeptSubordinates, otherDeptSubordinates } = useMemo(() => {
+    const all = usersData?.items ?? [];
+    const myRank = user ? HIERARCHY_RANK[user.hierarchyLevel] : 1;
+    const refDeptId = task?.assignedDepartmentId;
+    const myDeptIds = new Set(user?.departments.map((d) => d.id) ?? []);
+
+    const eligible = all.filter((emp) => {
+      if (user?.roles.includes('SUPER_ADMIN') || user?.hierarchyLevel === 'SSS') return emp.id !== user?.id;
+      return HIERARCHY_RANK[emp.hierarchyLevel] < myRank;
+    });
+
+    const same: typeof eligible = [];
+    const other: typeof eligible = [];
+    for (const emp of eligible) {
+      const empDepts = emp.departments.map((d) => d.id);
+      const inSame = refDeptId
+        ? empDepts.includes(refDeptId)
+        : empDepts.some((id) => myDeptIds.has(id));
+      if (inSame || isCompanyWide) same.push(emp);
+      else other.push(emp);
+    }
+    return { sameDeptSubordinates: same, otherDeptSubordinates: other };
+  }, [usersData, user, task?.assignedDepartmentId, isCompanyWide]);
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['tasks', taskId] });
@@ -167,22 +201,33 @@ export function TaskDetailPage() {
   });
 
   const createSubMut = useMutation({
-    mutationFn: () =>
+    mutationFn: (confirmBorrow: boolean) =>
       subtasksApi.create(taskId, {
         title: subTitle,
         description: subDesc || null,
         assignedTo: Number(subAssigneeId),
         priority: subPriority,
         deadline: fromVnDateTimeInputToIso(subDeadline),
+        confirmBorrow,
       }),
     onSuccess: () => {
+      setBorrowSubPrompt(null);
       setShowSubtaskModal(false);
       setSubTitle('');
       setSubDesc('');
       setSubAssigneeId('');
+      setActionError(null);
       refreshAll();
     },
-    onError: (e) => setActionError(extractApiError(e)),
+    onError: (e) => {
+      const info = extractApiErrorInfo<BorrowConfirmDetails>(e);
+      if (info.code === 'BORROW_CONFIRMATION_REQUIRED' && info.details) {
+        setActionError(null);
+        setBorrowSubPrompt(info.details);
+        return;
+      }
+      setActionError(extractApiError(e));
+    },
   });
 
   const commentMut = useMutation({
@@ -354,6 +399,11 @@ export function TaskDetailPage() {
                           <span className="font-mono text-xs text-slate-500">{s.subtaskCode}</span>
                           <span className="font-semibold text-slate-900">{s.title}</span>
                           <StatusBadge status={s.status} />
+                          {s.isBorrowed && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              Mượn người
+                            </span>
+                          )}
                           <OverdueBadge isOverdue={s.isOverdue} isAtRisk={s.isAtRisk} />
                         </div>
                         <div className="mt-1 text-xs text-slate-500">
@@ -720,11 +770,24 @@ export function TaskDetailPage() {
               <label className="label-field">Nhân viên thực hiện *</label>
               <select value={subAssigneeId} onChange={(e) => setSubAssigneeId(e.target.value)} className="input-field">
                 <option value="">-- Chọn nhân viên --</option>
-                {deptDetail?.members?.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.employeeCode} — {m.fullName}
-                  </option>
-                ))}
+                {sameDeptSubordinates.length > 0 && (
+                  <optgroup label="Nhân sự cùng phòng ban">
+                    {sameDeptSubordinates.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName} ({m.jobTitle ?? m.hierarchyLevel})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherDeptSubordinates.length > 0 && (
+                  <optgroup label="Nhân sự phòng ban khác (Mượn người)">
+                    {otherDeptSubordinates.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName} ({m.jobTitle ?? m.hierarchyLevel}) — {m.departments[0]?.name ?? 'Phòng khác'} [Mượn người]
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
             <div>
@@ -753,7 +816,7 @@ export function TaskDetailPage() {
               Hủy
             </button>
             <button
-              onClick={() => createSubMut.mutate()}
+              onClick={() => createSubMut.mutate(false)}
               disabled={createSubMut.isPending || !subTitle || !subAssigneeId || !subDeadline}
               className="btn-primary"
             >
@@ -761,6 +824,52 @@ export function TaskDetailPage() {
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal xác nhận Mượn người khi chia công việc con */}
+      <Modal
+        open={!!borrowSubPrompt}
+        title="Xác nhận mượn nhân sự khác phòng ban"
+        onClose={() => setBorrowSubPrompt(null)}
+      >
+        {borrowSubPrompt && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-900">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="space-y-1">
+                <p>
+                  Nhân viên <strong>{borrowSubPrompt.employee.fullName}</strong> (
+                  {borrowSubPrompt.employee.jobTitle ?? borrowSubPrompt.employee.employeeCode}) thuộc{' '}
+                  <strong>{borrowSubPrompt.targetDepartment?.name ?? 'phòng ban khác'}</strong>.
+                </p>
+                <p className="text-xs text-amber-800">
+                  Khi xác nhận &ldquo;Mượn người&rdquo;, hệ thống sẽ gửi thông báo ngay tới Quản lý (S) của phòng ban bên kia:
+                </p>
+                <ul className="mt-1 list-disc pl-4 text-xs font-medium text-amber-900">
+                  {borrowSubPrompt.targetManagers.map((m) => (
+                    <li key={m.id}>
+                      {m.fullName} ({m.jobTitle ?? 'Quản lý S'} — {m.departmentName})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setBorrowSubPrompt(null)} className="btn-secondary">
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={createSubMut.isPending}
+                onClick={() => createSubMut.mutate(true)}
+                className="btn-primary"
+              >
+                <UserCheck className="h-4 w-4" />
+                Xác nhận mượn người &amp; Giao việc
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <ConfirmDialog

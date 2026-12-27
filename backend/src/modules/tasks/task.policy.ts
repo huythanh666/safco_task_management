@@ -1,18 +1,56 @@
-import { Prisma, RoleCode } from '@prisma/client';
+import { HierarchyLevel, Prisma, RoleCode } from '@prisma/client';
 import { AuthUser } from '../../middlewares/auth';
 import { ForbiddenError } from '../../utils/errors';
 
+export const HIERARCHY_RANK: Record<HierarchyLevel, number> = {
+  SSS: 4,
+  SS: 3,
+  S: 2,
+  STAFF: 1,
+};
+
 export function isExecutive(user: AuthUser): boolean {
-  return user.roles.includes(RoleCode.SUPER_ADMIN) || user.roles.includes(RoleCode.DIRECTOR);
+  return (
+    user.roles.includes(RoleCode.SUPER_ADMIN) ||
+    user.roles.includes(RoleCode.DIRECTOR) ||
+    user.hierarchyLevel === HierarchyLevel.SSS ||
+    user.hierarchyLevel === HierarchyLevel.SS
+  );
+}
+
+export function isSuperior(user: AuthUser): boolean {
+  return (
+    isExecutive(user) ||
+    user.hierarchyLevel === HierarchyLevel.S ||
+    user.roles.includes(RoleCode.DEPARTMENT_LEAD)
+  );
 }
 
 export function isDepartmentLead(user: AuthUser): boolean {
-  return user.roles.includes(RoleCode.DEPARTMENT_LEAD);
+  return user.hierarchyLevel === HierarchyLevel.S || user.roles.includes(RoleCode.DEPARTMENT_LEAD);
+}
+
+export function assertCanAssignToTarget(
+  assigner: AuthUser,
+  target: { id: number; fullName: string; hierarchyLevel: HierarchyLevel }
+): void {
+  if (assigner.roles.includes(RoleCode.SUPER_ADMIN) || assigner.hierarchyLevel === HierarchyLevel.SSS) {
+    return;
+  }
+  const assignerRank = HIERARCHY_RANK[assigner.hierarchyLevel] ?? 1;
+  const targetRank = HIERARCHY_RANK[target.hierarchyLevel] ?? 1;
+
+  if (targetRank >= assignerRank && target.id !== assigner.id) {
+    throw new ForbiddenError(
+      `Cấp bậc ${assigner.hierarchyLevel} không thể giao việc cho ${target.fullName} (cấp ${target.hierarchyLevel}).`,
+      'HIERARCHY_VIOLATION'
+    );
+  }
 }
 
 /**
  * Builds Prisma WHERE filter enforcing strict row-level access control (anti-IDOR)
- * for listing tasks based on user role, led departments, and direct assignments.
+ * for listing tasks based on user role, led/S-managed departments, and direct assignments.
  */
 export function buildTaskScopeWhere(user: AuthUser): Prisma.TaskWhereInput {
   if (isExecutive(user)) {

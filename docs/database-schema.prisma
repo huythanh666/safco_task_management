@@ -23,6 +23,13 @@ enum UserStatus {
   LOCKED
 }
 
+enum HierarchyLevel {
+  SSS
+  SS
+  S
+  STAFF
+}
+
 enum RoleCode {
   SUPER_ADMIN
   DIRECTOR
@@ -125,6 +132,7 @@ enum NotificationType {
   DEADLINE_EXTENSION_REJECTED
   NEW_COMMENT
   NEW_ATTACHMENT
+  CROSS_DEPT_BORROW_NOTICE
 }
 
 enum ReminderType {
@@ -169,10 +177,12 @@ enum ZaloProviderMode {
 // ============================================================================
 
 model User {
-  id           Int        @id @default(autoincrement())
-  employeeCode String     @unique @map("employee_code") @db.VarChar(50)
-  fullName     String     @map("full_name") @db.VarChar(150)
-  email        String     @unique @db.VarChar(191)
+  id             Int            @id @default(autoincrement())
+  employeeCode   String         @unique @map("employee_code") @db.VarChar(50)
+  fullName       String         @map("full_name") @db.VarChar(150)
+  jobTitle       String?        @map("job_title") @db.VarChar(100)
+  hierarchyLevel HierarchyLevel @default(STAFF) @map("hierarchy_level")
+  email          String         @unique @db.VarChar(191)
   phone        String?    @db.VarChar(30)
   passwordHash String     @map("password_hash") @db.VarChar(255)
   avatarUrl    String?    @map("avatar_url") @db.VarChar(500)
@@ -408,9 +418,11 @@ model TaskSubtask {
   currentDeadline  DateTime     @map("current_deadline") @db.DateTime(3)
   status           TaskStatus   @default(PENDING_ACCEPTANCE)
   progressPercent  Int          @default(0) @map("progress_percent")
-  submissionNote   String?      @map("submission_note") @db.Text
-  reviewComment    String?      @map("review_comment") @db.Text
-  version          Int          @default(1)
+  submissionNote     String?      @map("submission_note") @db.Text
+  reviewComment      String?      @map("review_comment") @db.Text
+  isBorrowed         Boolean      @default(false) @map("is_borrowed")
+  borrowedFromDeptId Int?         @map("borrowed_from_dept_id")
+  version            Int          @default(1)
   acceptedAt       DateTime?    @map("accepted_at") @db.DateTime(3)
   submittedAt      DateTime?    @map("submitted_at") @db.DateTime(3)
   completedAt      DateTime?    @map("completed_at") @db.DateTime(3)

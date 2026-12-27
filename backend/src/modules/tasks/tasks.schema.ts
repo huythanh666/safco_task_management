@@ -31,6 +31,7 @@ export const createTaskSchema = z.object({
       priority: z.nativeEnum(TaskPriority).default(TaskPriority.MEDIUM),
       startDate: z.coerce.date().optional(),
       deadline: z.coerce.date(),
+      confirmBorrow: z.boolean().optional().default(false),
     })
     .superRefine((data, ctx) => {
       if (data.assignmentType === AssignmentType.DIRECT && !data.mainAssigneeId) {

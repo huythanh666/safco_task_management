@@ -29,9 +29,9 @@ describe('Phase 6 Zalo Bot Platform Integration & Resilience Tests', () => {
 
   beforeAll(async () => {
     admin = await loginAs('admin@safco.vn');
-    director = await loginAs('giamdoc@safco.vn');
-    emp1 = await loginAs('nhanvien1@safco.vn');
-    emp2 = await loginAs('nhanvien2@safco.vn');
+    director = await loginAs('lehoanggiang@safco.vn');
+    emp1 = await loginAs('votruonglam@safco.vn');
+    emp2 = await loginAs('nguyenhuynhlam@safco.vn');
   });
 
   afterAll(async () => {
@@ -92,9 +92,9 @@ describe('Phase 6 Zalo Bot Platform Integration & Resilience Tests', () => {
         message_id: 'msg_001',
         date: Date.now(),
         message_type: 'CHAT_TEXT',
-        from: { id: 'chat_emp1_zalo_999', display_name: 'Phạm Hoàng Nam', is_bot: false },
+        from: { id: 'chat_emp1_zalo_999', display_name: 'VÕ TRƯỜNG LÂM', is_bot: false },
         chat: { id: 'chat_emp1_zalo_999', chat_type: 'PRIVATE' },
-        text: '/link SAF-0005',
+        text: '/link SAF-0004',
       },
     };
     await request(app)
@@ -103,13 +103,13 @@ describe('Phase 6 Zalo Bot Platform Integration & Resilience Tests', () => {
       .send(linkWebhookPayload)
       .expect(401);
 
-    // 4. Webhook with VALID X-Bot-Api-Secret-Token auto-links SAF-0005 (emp1) to chat_emp1_zalo_999
+    // 4. Webhook with VALID X-Bot-Api-Secret-Token auto-links SAF-0004 (emp1) to chat_emp1_zalo_999
     const webhookRes = await request(app)
       .post('/api/v1/webhooks/zalo')
       .set('X-Bot-Api-Secret-Token', webhookSecret)
       .send(linkWebhookPayload);
     expect(webhookRes.status).toBe(200);
-    expect(webhookRes.body.data.actionTaken).toBe('linked_user_SAF-0005');
+    expect(webhookRes.body.data.actionTaken).toBe('linked_user_SAF-0004');
 
     // 5. Director assigns task to emp1 -> dispatches via ZALO_BOT_MOCK & records SENT log
     const taskRes = await request(app)

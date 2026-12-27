@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { departmentsApi, usersApi } from '../api/endpoints';
-import { RoleBadge } from '../components/ui/Badges';
+import { HierarchyBadge, RoleBadge } from '../components/ui/Badges';
 import { ConfirmDialog, EmptyState, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
-import { EmployeeItem, RoleCode } from '../types';
+import { EmployeeItem, HierarchyLevel, RoleCode } from '../types';
 import { extractApiError, formatVnDateTime } from '../utils/format';
 
 export function EmployeesPage() {
@@ -14,13 +14,16 @@ export function EmployeesPage() {
   const qc = useQueryClient();
 
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('');
+  const [hierarchyFilter, setHierarchyFilter] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EmployeeItem | null>(null);
   const [formErr, setFormErr] = useState<string | null>(null);
 
   const [employeeCode, setEmployeeCode] = useState('');
   const [fullName, setFullName] = useState('');
+  const [jobTitle, setJobTitle] = useState('');
+  const [hierarchyLevel, setHierarchyLevel] = useState<HierarchyLevel>('STAFF');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('Safco@2026');
@@ -29,13 +32,14 @@ export function EmployeesPage() {
 
   const { data: departments } = useQuery({ queryKey: ['departments'], queryFn: departmentsApi.list });
   const { data, isLoading, error } = useQuery({
-    queryKey: ['users', { search, roleFilter }],
+    queryKey: ['users', { search, hierarchyFilter, departmentFilter }],
     queryFn: () =>
       usersApi.list({
         page: 1,
-        limit: 50,
+        limit: 100,
         search: search || undefined,
-        role: roleFilter || undefined,
+        hierarchyLevel: hierarchyFilter || undefined,
+        departmentId: departmentFilter ? Number(departmentFilter) : undefined,
       }),
   });
 
@@ -44,6 +48,8 @@ export function EmployeesPage() {
       usersApi.create({
         employeeCode,
         fullName,
+        jobTitle: jobTitle || null,
+        hierarchyLevel,
         email,
         phone: phone || null,
         password,
@@ -55,6 +61,8 @@ export function EmployeesPage() {
       setShowCreate(false);
       setEmployeeCode('');
       setFullName('');
+      setJobTitle('');
+      setHierarchyLevel('STAFF');
       setEmail('');
       setPhone('');
       setFormErr(null);
@@ -71,12 +79,21 @@ export function EmployeesPage() {
     },
   });
 
+  const handleHierarchySelect = (lvl: HierarchyLevel) => {
+    setHierarchyLevel(lvl);
+    if (lvl === 'SSS' || lvl === 'SS') setRole('DIRECTOR');
+    else if (lvl === 'S') setRole('DEPARTMENT_LEAD');
+    else setRole('EMPLOYEE');
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Quản lý Nhân sự</h1>
-          <p className="text-sm text-slate-500">Danh bạ nhân viên, vai trò phân quyền và phòng ban công tác</p>
+          <h1 className="text-xl font-bold text-slate-900">Quản lý Nhân sự SAFCO</h1>
+          <p className="text-sm text-slate-500">
+            Cấp bậc quản trị (SSS → SS → S → Cấp dưới), chức vụ và phòng ban công tác
+          </p>
         </div>
         {isAdmin && (
           <button
@@ -92,22 +109,30 @@ export function EmployeesPage() {
         )}
       </div>
 
-      <div className="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+      <div className="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-3">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm theo mã NV, họ tên, email..."
+            placeholder="Tìm mã NV, họ tên, chức vụ..."
             className="input-field pl-9"
           />
         </div>
-        <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className="input-field">
-          <option value="">Tất cả vai trò</option>
-          <option value="SUPER_ADMIN">Quản trị hệ thống</option>
-          <option value="DIRECTOR">Ban Giám Đốc</option>
-          <option value="DEPARTMENT_LEAD">Trưởng phòng</option>
-          <option value="EMPLOYEE">Nhân viên</option>
+        <select value={departmentFilter} onChange={(e) => setDepartmentFilter(e.target.value)} className="input-field">
+          <option value="">Tất cả phòng ban</option>
+          {departments?.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <select value={hierarchyFilter} onChange={(e) => setHierarchyFilter(e.target.value)} className="input-field">
+          <option value="">Tất cả cấp bậc</option>
+          <option value="SSS">SSS — Tổng giám đốc</option>
+          <option value="SS">SS — Quản đốc xưởng</option>
+          <option value="S">S — Quản lý</option>
+          <option value="STAFF">Cấp dưới (Nhân viên)</option>
         </select>
       </div>
 
@@ -124,9 +149,10 @@ export function EmployeesPage() {
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Mã NV / Họ tên</th>
-                  <th className="px-4 py-3">Liên hệ</th>
-                  <th className="px-4 py-3">Vai trò</th>
+                  <th className="px-4 py-3">Chức vụ</th>
                   <th className="px-4 py-3">Phòng ban</th>
+                  <th className="px-4 py-3">Cấp trên</th>
+                  <th className="px-4 py-3">Quyền hệ thống</th>
                   <th className="px-4 py-3">Đăng nhập gần nhất</th>
                   {isAdmin && <th className="px-4 py-3 text-right">Thao tác</th>}
                 </tr>
@@ -136,11 +162,18 @@ export function EmployeesPage() {
                   <tr key={emp.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3">
                       <div className="font-semibold text-slate-900">{emp.fullName}</div>
-                      <div className="font-mono text-xs text-slate-500">{emp.employeeCode}</div>
+                      <div className="font-mono text-xs text-slate-500">
+                        {emp.employeeCode} • {emp.email}
+                      </div>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      <div>{emp.email}</div>
-                      <div>{emp.phone ?? '—'}</div>
+                    <td className="px-4 py-3 text-xs font-medium text-slate-700">
+                      {emp.jobTitle ?? '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      {emp.departments.map((d) => d.name).join(', ') || '—'}
+                    </td>
+                    <td className="px-4 py-3">
+                      <HierarchyBadge level={emp.hierarchyLevel} />
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-1">
@@ -148,9 +181,6 @@ export function EmployeesPage() {
                           <RoleBadge key={r} role={r} />
                         ))}
                       </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">
-                      {emp.departments.map((d) => d.name).join(', ') || '—'}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
                       {formatVnDateTime(emp.lastLoginAt)}
@@ -180,11 +210,11 @@ export function EmployeesPage() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="label-field">Mã nhân viên *</label>
-              <input value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="SAF-0010" className="input-field" />
+              <input value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} placeholder="SAF-0029" className="input-field" />
             </div>
             <div>
-              <label className="label-field">Số điện thoại</label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0901..." className="input-field" />
+              <label className="label-field">Chức vụ</label>
+              <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="VD: Kế toán, Cung ứng..." className="input-field" />
             </div>
           </div>
           <div>
@@ -201,20 +231,33 @@ export function EmployeesPage() {
               <input type="text" value={password} onChange={(e) => setPassword(e.target.value)} className="input-field" />
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="label-field">Vai trò *</label>
+              <label className="label-field">Cấp bậc *</label>
+              <select
+                value={hierarchyLevel}
+                onChange={(e) => handleHierarchySelect(e.target.value as HierarchyLevel)}
+                className="input-field"
+              >
+                <option value="STAFF">Cấp dưới</option>
+                <option value="S">S (Quản lý)</option>
+                <option value="SS">SS (Quản đốc xưởng)</option>
+                <option value="SSS">SSS (Tổng giám đốc)</option>
+              </select>
+            </div>
+            <div>
+              <label className="label-field">Vai trò hệ thống *</label>
               <select value={role} onChange={(e) => setRole(e.target.value as RoleCode)} className="input-field">
                 <option value="EMPLOYEE">Nhân viên</option>
-                <option value="DEPARTMENT_LEAD">Trưởng phòng</option>
+                <option value="DEPARTMENT_LEAD">Quản lý (S)</option>
                 <option value="DIRECTOR">Ban Giám Đốc</option>
                 <option value="SUPER_ADMIN">Quản trị hệ thống</option>
               </select>
             </div>
             <div>
-              <label className="label-field">Phòng ban chính</label>
+              <label className="label-field">Phòng ban</label>
               <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="input-field">
-                <option value="">-- Chọn phòng ban --</option>
+                <option value="">-- Chọn --</option>
                 {departments?.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}

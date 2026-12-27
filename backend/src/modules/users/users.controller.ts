@@ -1,4 +1,4 @@
-import { RoleCode, UserStatus } from '@prisma/client';
+import { HierarchyLevel, RoleCode, UserStatus } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { sendPaginated, sendSuccess } from '../../utils/response';
 import { UsersService } from './users.service';
@@ -14,6 +14,7 @@ export class UsersController {
         search: req.query.search ? String(req.query.search) : undefined,
         departmentId: req.query.departmentId ? Number(req.query.departmentId) : undefined,
         role: req.query.role as RoleCode | undefined,
+        hierarchyLevel: req.query.hierarchyLevel as HierarchyLevel | undefined,
         status: req.query.status as UserStatus | undefined,
       });
       return sendPaginated(res, items, { page, limit, total });

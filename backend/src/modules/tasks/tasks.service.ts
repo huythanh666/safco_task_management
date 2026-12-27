@@ -23,6 +23,11 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ZaloService } from '../zalo/zalo.service';
 import {
+  CrossDeptBorrowResolution,
+  notifyManagersOfBorrowedEmployee,
+  resolveAssignmentAndBorrow,
+} from './borrow.helper';
+import {
   assertCanViewTask,
   buildTaskScopeWhere,
   canApproveParentTask,
@@ -168,15 +173,25 @@ export class TasksService {
       priority: TaskPriority;
       startDate?: Date;
       deadline: Date;
+      confirmBorrow?: boolean;
     },
     requestId?: string
   ) {
     let resolvedMainAssigneeId: number;
     let resolvedDepartmentId: number | null = input.assignedDepartmentId ?? null;
+    let deptNotifyManagerIds: number[] = [];
+    let borrowInfo: CrossDeptBorrowResolution | null = null;
+    let targetEmployeeName = '';
 
     if (input.assignmentType === AssignmentType.DEPARTMENT) {
       const dept = await prisma.department.findFirst({
         where: { id: input.assignedDepartmentId!, deletedAt: null, isActive: true },
+        include: {
+          members: {
+            where: { user: { deletedAt: null, status: 'ACTIVE', hierarchyLevel: 'S' } },
+            select: { userId: true },
+          },
+        },
       });
       if (!dept) throw new BadRequestError('Phòng ban phụ trách không tồn tại hoặc đã ngừng hoạt động.');
       if (!dept.leadUserId) {
@@ -184,15 +199,21 @@ export class TasksService {
       }
       resolvedMainAssigneeId = dept.leadUserId;
       resolvedDepartmentId = dept.id;
+      deptNotifyManagerIds = Array.from(
+        new Set([dept.leadUserId, ...dept.members.map((m) => m.userId)])
+      );
     } else {
-      const assignee = await prisma.user.findFirst({
-        where: { id: input.mainAssigneeId!, deletedAt: null, status: 'ACTIVE' },
-        include: { departmentMembers: { where: { isPrimary: true }, take: 1 } },
+      const resolved = await resolveAssignmentAndBorrow({
+        actor: user,
+        targetUserId: input.mainAssigneeId!,
+        sourceDepartmentId: null,
+        confirmBorrow: input.confirmBorrow ?? false,
       });
-      if (!assignee) throw new BadRequestError('Nhân viên được giao việc không tồn tại hoặc đang bị khóa.');
-      resolvedMainAssigneeId = assignee.id;
-      if (!resolvedDepartmentId && assignee.departmentMembers[0]) {
-        resolvedDepartmentId = assignee.departmentMembers[0].departmentId;
+      resolvedMainAssigneeId = resolved.targetUser.id;
+      targetEmployeeName = resolved.targetUser.fullName;
+      borrowInfo = resolved.borrow;
+      if (!resolvedDepartmentId && resolved.targetUser.primaryDepartmentId) {
+        resolvedDepartmentId = resolved.targetUser.primaryDepartmentId;
       }
     }
 
@@ -251,12 +272,18 @@ export class TasksService {
             assignedDepartmentId: resolvedDepartmentId,
             priority: input.priority,
             deadline: input.deadline.toISOString(),
+            isBorrowed: borrowInfo?.isBorrowed ?? false,
           },
-          note: `Tạo và giao công việc ${taskCode}`,
+          note: borrowInfo?.isBorrowed
+            ? `Tạo và giao công việc ${taskCode} (Mượn nhân sự ${targetEmployeeName} từ ${borrowInfo.borrowedFromDeptName})`
+            : `Tạo và giao công việc ${taskCode}`,
         },
       });
 
-      const notifyUserIds = Array.from(new Set([resolvedMainAssigneeId, ...collaboratorIds]));
+      const notifyUserIds = Array.from(
+        new Set([resolvedMainAssigneeId, ...deptNotifyManagerIds, ...collaboratorIds])
+      ).filter((id) => id !== user.id);
+
       await NotificationsService.createMany(
         notifyUserIds.map((uid) => ({
           userId: uid,
@@ -267,6 +294,20 @@ export class TasksService {
         })),
         tx
       );
+
+      if (borrowInfo?.isBorrowed) {
+        await notifyManagersOfBorrowedEmployee(
+          {
+            actor: user,
+            taskId: task.id,
+            workCode: taskCode,
+            workTitle: input.title,
+            employeeName: targetEmployeeName,
+            borrow: borrowInfo,
+          },
+          tx
+        );
+      }
 
       return task.id;
     });
@@ -288,17 +329,34 @@ export class TasksService {
     });
 
     const createdTask = await this.getById(user, createdId);
-    // Non-blocking Zalo OA notification dispatch
-    await ZaloService.dispatchForUser({
-      userId: resolvedMainAssigneeId,
-      text: ZaloService.formatTaskAssignedMessage({
-        taskCode: createdTask.taskCode,
-        title: createdTask.title,
-        assignerName: user.fullName,
-        priority: createdTask.priority,
-        deadline: input.deadline,
-      }),
-    });
+    // Non-blocking Zalo Bot notification dispatch
+    const zaloRecipients = Array.from(
+      new Set([resolvedMainAssigneeId, ...deptNotifyManagerIds])
+    ).filter((id) => id !== user.id);
+
+    for (const uid of zaloRecipients) {
+      await ZaloService.dispatchForUser({
+        userId: uid,
+        text: ZaloService.formatTaskAssignedMessage({
+          taskCode: createdTask.taskCode,
+          title: createdTask.title,
+          assignerName: user.fullName,
+          priority: createdTask.priority,
+          deadline: input.deadline,
+        }),
+      });
+    }
+
+    if (borrowInfo?.isBorrowed) {
+      await notifyManagersOfBorrowedEmployee({
+        actor: user,
+        taskId: createdId,
+        workCode: createdTask.taskCode,
+        workTitle: createdTask.title,
+        employeeName: targetEmployeeName,
+        borrow: borrowInfo,
+      });
+    }
 
     return createdTask;
   }

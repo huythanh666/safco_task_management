@@ -24,6 +24,8 @@ function formatUserProfile(user: NonNullable<Awaited<ReturnType<typeof AuthRepos
     id: user.id,
     employeeCode: user.employeeCode,
     fullName: user.fullName,
+    jobTitle: user.jobTitle,
+    hierarchyLevel: user.hierarchyLevel,
     email: user.email,
     phone: user.phone,
     avatarUrl: user.avatarUrl,

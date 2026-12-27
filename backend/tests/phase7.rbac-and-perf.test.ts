@@ -27,9 +27,9 @@ describe('Phase 7 RBAC, Optimistic Locking & Reporting Verification', () => {
 
   beforeAll(async () => {
     admin = await loginAs('admin@safco.vn');
-    director = await loginAs('giamdoc@safco.vn');
-    itLead = await loginAs('truongphong.it@safco.vn');
-    emp1 = await loginAs('nhanvien1@safco.vn');
+    director = await loginAs('lehoanggiang@safco.vn');
+    itLead = await loginAs('nguyenthinhuyendoan@safco.vn');
+    emp1 = await loginAs('votruonglam@safco.vn');
   });
 
   afterAll(async () => {

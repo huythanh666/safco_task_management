@@ -27,8 +27,8 @@ describe('Phase 5 Deadline Automation & BullMQ Reminders Tests', () => {
   const createdTaskIds: number[] = [];
 
   beforeAll(async () => {
-    director = await loginAs('giamdoc@safco.vn');
-    emp1 = await loginAs('nhanvien1@safco.vn');
+    director = await loginAs('lehoanggiang@safco.vn');
+    emp1 = await loginAs('votruonglam@safco.vn');
   });
 
   afterAll(async () => {

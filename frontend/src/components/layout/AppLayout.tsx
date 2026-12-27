@@ -62,7 +62,7 @@ export function AppLayout() {
   });
 
   const unreadCount = notifSummary?.unreadCount ?? 0;
-  const canCreateTask = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR']);
+  const canCreateTask = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
 
   const visibleNav = NAV_ITEMS.filter((item) => !item.roles || hasAnyRole(item.roles));
 

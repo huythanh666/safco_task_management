@@ -1,6 +1,7 @@
 import { AlertTriangle } from 'lucide-react';
-import { RoleCode, TaskPriority, TaskStatus } from '../../types';
+import { HierarchyLevel, RoleCode, TaskPriority, TaskStatus } from '../../types';
 import {
+  HIERARCHY_COLORS,
   PRIORITY_COLORS,
   PRIORITY_LABELS,
   ROLE_LABELS,
@@ -49,6 +50,15 @@ export function RoleBadge({ role }: { role: RoleCode }) {
   return (
     <span className="inline-flex items-center rounded-md bg-navy-50 px-2 py-0.5 text-xs font-medium text-navy-800">
       {ROLE_LABELS[role]}
+    </span>
+  );
+}
+
+export function HierarchyBadge({ level }: { level?: HierarchyLevel }) {
+  if (!level) return null;
+  return (
+    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs ${HIERARCHY_COLORS[level]}`}>
+      {level === 'STAFF' ? 'Cấp dưới' : level}
     </span>
   );
 }

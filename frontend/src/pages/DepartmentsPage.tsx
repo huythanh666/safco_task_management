@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, UserPlus, Users } from 'lucide-react';
 import { useState } from 'react';
 import { departmentsApi, usersApi } from '../api/endpoints';
+import { HierarchyBadge } from '../components/ui/Badges';
 import { EmptyState, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { extractApiError } from '../utils/format';
@@ -219,16 +220,17 @@ export function DepartmentsPage() {
             {deptDetail?.members?.map((m) => (
               <div key={m.id} className="flex items-center justify-between px-3.5 py-2.5 text-sm">
                 <div>
-                  <div className="font-medium text-slate-900">
-                    {m.fullName}
+                  <div className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
+                    <span>{m.fullName}</span>
+                    <HierarchyBadge level={m.hierarchyLevel} />
                     {deptDetail.leadUser?.id === m.id && (
-                      <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                        Trưởng phòng
+                      <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        Phụ trách chính
                       </span>
                     )}
                   </div>
                   <div className="text-xs text-slate-500">
-                    {m.employeeCode} • {m.email}
+                    {m.employeeCode} • {m.jobTitle ?? 'Nhân viên'} • {m.email}
                   </div>
                 </div>
                 {isAdmin && deptDetail.leadUser?.id !== m.id && (

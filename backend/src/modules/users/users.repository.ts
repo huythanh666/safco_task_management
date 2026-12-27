@@ -5,6 +5,8 @@ const userSelect = {
   id: true,
   employeeCode: true,
   fullName: true,
+  jobTitle: true,
+  hierarchyLevel: true,
   email: true,
   phone: true,
   avatarUrl: true,
@@ -31,6 +33,7 @@ export class UsersRepository {
     search?: string;
     departmentId?: number;
     role?: RoleCode;
+    hierarchyLevel?: import('@prisma/client').HierarchyLevel;
     status?: UserStatus;
   }) {
     const where: Prisma.UserWhereInput = { deletedAt: null };
@@ -39,9 +42,11 @@ export class UsersRepository {
         { fullName: { contains: params.search } },
         { email: { contains: params.search } },
         { employeeCode: { contains: params.search } },
+        { jobTitle: { contains: params.search } },
       ];
     }
     if (params.status) where.status = params.status;
+    if (params.hierarchyLevel) where.hierarchyLevel = params.hierarchyLevel;
     if (params.departmentId) {
       where.departmentMembers = { some: { departmentId: params.departmentId } };
     }
@@ -53,7 +58,7 @@ export class UsersRepository {
       prisma.user.findMany({
         where,
         select: userSelect,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { employeeCode: 'asc' },
         skip: (params.page - 1) * params.limit,
         take: params.limit,
       }),
