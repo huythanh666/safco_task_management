@@ -19,7 +19,7 @@ export const createUserSchema = z.object({
     fullName: z.string().min(2).max(150).trim(),
     jobTitle: z.string().max(100).trim().optional().nullable(),
     hierarchyLevel: z.nativeEnum(HierarchyLevel).default(HierarchyLevel.STAFF),
-    email: z.string().email().trim().toLowerCase(),
+    email: z.string().min(2, 'Tên đăng nhập tối thiểu 2 ký tự').max(150).trim().toLowerCase(),
     phone: z.string().max(30).trim().optional().nullable(),
     password: z.string().min(8, 'Mật khẩu tối thiểu 8 ký tự'),
     roles: z.array(z.nativeEnum(RoleCode)).min(1),

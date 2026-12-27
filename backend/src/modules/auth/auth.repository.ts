@@ -1,9 +1,20 @@
 import { prisma } from '../../config/prisma';
 
 export class AuthRepository {
-  static findUserByEmail(email: string) {
+  static findUserByEmail(identifier: string) {
+    const clean = identifier.trim().toLowerCase();
+    const withoutDomain = clean.includes('@') ? clean.split('@')[0] : clean;
+    const withSafcoDomain = clean.includes('@') ? clean : `${clean}@safco.vn`;
     return prisma.user.findFirst({
-      where: { email, deletedAt: null },
+      where: {
+        deletedAt: null,
+        OR: [
+          { email: clean },
+          { email: withoutDomain },
+          { email: withSafcoDomain },
+          { employeeCode: clean.toUpperCase() },
+        ],
+      },
       include: {
         userRoles: {
           include: {

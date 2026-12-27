@@ -26,7 +26,7 @@ export function EmployeesPage() {
   const [hierarchyLevel, setHierarchyLevel] = useState<HierarchyLevel>('STAFF');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('Safco@2026');
+  const [password, setPassword] = useState('Safco@2027');
   const [role, setRole] = useState<RoleCode>('EMPLOYEE');
   const [departmentId, setDepartmentId] = useState('');
 
@@ -223,8 +223,8 @@ export function EmployeesPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="label-field">Email công ty *</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" />
+              <label className="label-field">Tên đăng nhập *</label>
+              <input type="text" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="VD: nguyenvana" className="input-field" />
             </div>
             <div>
               <label className="label-field">Mật khẩu khởi tạo *</label>

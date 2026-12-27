@@ -13,6 +13,7 @@ import { DepartmentsPage } from './pages/DepartmentsPage';
 import { EditTaskPage } from './pages/EditTaskPage';
 import { EmployeesPage } from './pages/EmployeesPage';
 import { KanbanPage } from './pages/KanbanPage';
+import { LoginHistoryPage } from './pages/LoginHistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -97,6 +98,14 @@ export default function App() {
                 element={
                   <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR']}>
                     <ZaloSettingsPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/login-history"
+                element={
+                  <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR']}>
+                    <LoginHistoryPage />
                   </ProtectedRoute>
                 }
               />

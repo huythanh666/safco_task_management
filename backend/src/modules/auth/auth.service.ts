@@ -48,10 +48,30 @@ export class AuthService {
   ) {
     const user = await AuthRepository.findUserByEmail(email);
     if (!user) {
-      throw new UnauthorizedError('Email hoặc mật khẩu không chính xác.', 'INVALID_CREDENTIALS');
+      await AuditService.log({
+        actorId: null,
+        action: 'AUTH_LOGIN_FAILED',
+        resourceType: 'User',
+        resourceId: null,
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        requestId: context.requestId,
+        metadata: { attemptedLogin: email, reason: 'ACCOUNT_NOT_FOUND' },
+      });
+      throw new UnauthorizedError('Tên đăng nhập hoặc mật khẩu không chính xác.', 'INVALID_CREDENTIALS');
     }
 
     if (user.status !== UserStatus.ACTIVE) {
+      await AuditService.log({
+        actorId: user.id,
+        action: 'AUTH_LOGIN_FAILED',
+        resourceType: 'User',
+        resourceId: user.id,
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+        requestId: context.requestId,
+        metadata: { attemptedLogin: email, reason: 'ACCOUNT_INACTIVE' },
+      });
       throw new UnauthorizedError('Tài khoản đã bị vô hiệu hóa hoặc khóa.', 'ACCOUNT_INACTIVE');
     }
 
@@ -65,8 +85,9 @@ export class AuthService {
         ipAddress: context.ipAddress,
         userAgent: context.userAgent,
         requestId: context.requestId,
+        metadata: { attemptedLogin: email, reason: 'WRONG_PASSWORD' },
       });
-      throw new UnauthorizedError('Email hoặc mật khẩu không chính xác.', 'INVALID_CREDENTIALS');
+      throw new UnauthorizedError('Tên đăng nhập hoặc mật khẩu không chính xác.', 'INVALID_CREDENTIALS');
     }
 
     const profile = formatUserProfile(user);
@@ -99,6 +120,7 @@ export class AuthService {
       ipAddress: context.ipAddress,
       userAgent: context.userAgent,
       requestId: context.requestId,
+      metadata: { loginIdentifier: email },
     });
 
     return {

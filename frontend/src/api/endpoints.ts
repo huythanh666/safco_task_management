@@ -329,6 +329,68 @@ export const auditApi = {
     const res = await apiClient.get('/audit-logs', { params });
     return { items: res.data.data as AuditLogItem[], pagination: res.data.pagination as PaginationMeta };
   },
+  loginHistory: async (params?: {
+    page?: number;
+    limit?: number;
+    action?: string;
+    userId?: number;
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+  }) => {
+    const res = await apiClient.get('/audit-logs/login-history', { params });
+    return res.data.data as {
+      summary: {
+        loginsToday: number;
+        failedToday: number;
+        loginsLast7Days: number;
+        uniqueUsersToday: number;
+        activeSessionsCount: number;
+      };
+      items: Array<{
+        id: number;
+        action: string;
+        ipAddress: string | null;
+        userAgent: string | null;
+        metadataJson: Record<string, unknown> | null;
+        createdAt: string;
+        actor: {
+          id: number;
+          employeeCode: string;
+          fullName: string;
+          jobTitle: string | null;
+          hierarchyLevel: 'SSS' | 'SS' | 'S' | 'STAFF';
+          email: string;
+          lastLoginAt: string | null;
+        } | null;
+      }>;
+      pagination: PaginationMeta;
+    };
+  },
+  activeSessions: async () => {
+    const res = await apiClient.get('/audit-logs/sessions');
+    return res.data.data as Array<{
+      id: number;
+      userId: number;
+      ipAddress: string | null;
+      userAgent: string | null;
+      createdAt: string;
+      expiresAt: string;
+      user: {
+        id: number;
+        employeeCode: string;
+        fullName: string;
+        jobTitle: string | null;
+        hierarchyLevel: 'SSS' | 'SS' | 'S' | 'STAFF';
+        email: string;
+        lastLoginAt: string | null;
+      };
+    }>;
+  },
+  revokeSession: async (sessionId: number) => {
+    const res = await apiClient.post(`/audit-logs/sessions/${sessionId}/revoke`);
+    return res.data.data;
+  },
 };
 
 export const zaloApi = {

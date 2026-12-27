@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Lock, Mail, Shield } from 'lucide-react';
+import { Eye, EyeOff, Lock, Shield, User } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
@@ -9,19 +9,19 @@ import { useAuth } from '../context/AuthContext';
 import { extractApiError } from '../utils/format';
 
 const loginSchema = z.object({
-  email: z.string().email('Vui lòng nhập email hợp lệ'),
+  email: z.string().min(2, 'Vui lòng nhập tên đăng nhập').trim(),
   password: z.string().min(6, 'Mật khẩu tối thiểu 6 ký tự'),
 });
 
 type LoginForm = z.infer<typeof loginSchema>;
 
 const DEMO_ACCOUNTS = [
-  { label: 'LÊ HOÀNG GIANG', tag: 'Ban điều hành', email: 'lehoanggiang@safco.vn' },
-  { label: 'TỐNG PHƯỚC THÀNH', tag: 'Quản lý', email: 'tongphuocthanh@safco.vn' },
-  { label: 'NG. THỊ NGUYÊN ĐOAN', tag: 'Trưởng nhóm • KT', email: 'nguyenthinhuyendoan@safco.vn' },
-  { label: 'PHAN THỊ MỘNG AN', tag: 'Trưởng nhóm • KD', email: 'phanthimongan@safco.vn' },
-  { label: 'NGUYỄN HUY THÀNH', tag: 'Nhân viên • IT', email: 'nguyenhuythanh@safco.vn' },
-  { label: 'Admin Hệ thống', tag: 'Quản trị viên', email: 'admin@safco.vn' },
+  { label: 'LÊ HOÀNG GIANG', tag: 'Ban điều hành', email: 'lehoanggiang' },
+  { label: 'TỐNG PHƯỚC THÀNH', tag: 'Quản lý', email: 'tongphuocthanh' },
+  { label: 'NG. THỊ NGUYÊN ĐOAN', tag: 'Trưởng nhóm • KT', email: 'nguyenthinguyendoan' },
+  { label: 'PHAN THỊ MỘNG AN', tag: 'Trưởng nhóm • KD', email: 'phanthimongan' },
+  { label: 'NGUYỄN HUY THÀNH', tag: 'Nhân viên • IT', email: 'nguyenhuythanh' },
+  { label: 'Admin Hệ thống', tag: 'Quản trị viên', email: 'admin' },
 ];
 
 export function LoginPage() {
@@ -73,13 +73,14 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="label-field">Email công ty</label>
+            <label className="label-field">Tên đăng nhập</label>
             <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <User className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <input
-                type="email"
+                type="text"
                 {...register('email')}
-                placeholder="tennhanvien@safco.vn"
+                placeholder="VD: nguyenhuythanh"
+                autoComplete="username"
                 className="input-field pl-9"
               />
             </div>
@@ -127,7 +128,7 @@ export function LoginPage() {
                   type="button"
                   onClick={() => {
                     setValue('email', acc.email);
-                    setValue('password', 'Safco@2026');
+                    setValue('password', 'Safco@2027');
                   }}
                   className="flex flex-col rounded-lg border border-navy-100 bg-white px-2.5 py-1.5 text-left transition hover:border-leaf-500 hover:bg-leaf-50/50"
                 >

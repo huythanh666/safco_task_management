@@ -102,36 +102,36 @@ interface EmployeeSeedRow {
   role: RoleCode;
 }
 
-// 28 nhân viên chính thức theo bảng danh sách SAFCO
+// 28 nhân viên chính thức theo bảng danh sách SAFCO (tên đăng nhập = họ tên không dấu viết liền)
 const EMPLOYEES_28: EmployeeSeedRow[] = [
-  { employeeCode: 'SAF-0001', fullName: 'LÊ HOÀNG GIANG', jobTitle: 'Tổng giám đốc', departmentCode: 'BGD', hierarchyLevel: HierarchyLevel.SSS, email: 'lehoanggiang@safco.vn', role: RoleCode.DIRECTOR },
-  { employeeCode: 'SAF-0002', fullName: 'TỐNG PHƯỚC THÀNH', jobTitle: 'Quản đốc xưởng', departmentCode: 'BGD', hierarchyLevel: HierarchyLevel.SS, email: 'tongphuocthanh@safco.vn', role: RoleCode.DIRECTOR },
-  { employeeCode: 'SAF-0003', fullName: 'NGUYỄN THỊ NGUYÊN ĐOAN', jobTitle: 'Trưởng nhóm kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.S, email: 'nguyenthinhuyendoan@safco.vn', role: RoleCode.DEPARTMENT_LEAD },
-  { employeeCode: 'SAF-0004', fullName: 'VÕ TRƯỜNG LÂM', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'votruonglam@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0005', fullName: 'NGUYỄN HUỲNH LAM', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenhuynhlam@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0006', fullName: 'NGUYỄN THỊ DIỄM TÚ', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthidiemtu@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0007', fullName: 'NGUYỄN PHƯƠNG NGUYÊN', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenphuongnguyen@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0008', fullName: 'TRẦN PHÚC THỊNH', jobTitle: 'Thủ quỹ', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranphucthinh@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0009', fullName: 'NGUYỄN THU HÀ', jobTitle: 'QA/QC', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthuha@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0010', fullName: 'NGUYỄN HUY THÀNH', jobTitle: 'IT', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenhuythanh@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0011', fullName: 'TRẦN NGỌC THẢO LINH', jobTitle: 'HR', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranngocthaolinh@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0012', fullName: 'LÊ THỊ THU HƯƠNG', jobTitle: 'Thủ kho (HK)', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'lethithuhuong@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0013', fullName: 'NGUYỄN THỊ THANH NGÂN', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthithanhngan@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0014', fullName: 'PHAN THỊ MỘNG AN', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'phanthimongan@safco.vn', role: RoleCode.DEPARTMENT_LEAD },
-  { employeeCode: 'SAF-0015', fullName: 'NGUYỄN THỊ LAN HƯỜNG', jobTitle: 'Nhận đơn', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'nguyenthilanhuong@safco.vn', role: RoleCode.DEPARTMENT_LEAD },
-  { employeeCode: 'SAF-0016', fullName: 'MÃ TRÍ HẢI', jobTitle: 'Kinh doanh', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'matrihai@safco.vn', role: RoleCode.DEPARTMENT_LEAD },
-  { employeeCode: 'SAF-0017', fullName: 'NGUYỄN HOÀNG THỤC ĐOAN', jobTitle: 'Nhận đơn', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenhoangthucdoan@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0018', fullName: 'PHẠM VÕ THANH PHONG', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'phamvothanhphong@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0019', fullName: 'TRẦN THỊ HUỆ', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranthihue@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0020', fullName: 'PHẠM TRỌNG LUẬT', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'phamtrongluat@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0021', fullName: 'NGUYỄN MINH CƯỜNG', jobTitle: 'CSKH', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenminhcuong@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0022', fullName: 'NGUYỄN MINH LUÂN', jobTitle: 'CSKH', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenminhluan@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0023', fullName: 'TRỊNH TUẤN KIỆT', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'trinhtuankiet@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0024', fullName: 'TRẦN THỊ CẨM GIANG', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranthicamgiang@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0025', fullName: 'NGUYỄN VĂN TIẾN', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenvantien@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0026', fullName: 'NGUYỄN KIM HIỀN', jobTitle: 'QA/QC', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenkimhien@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0027', fullName: 'NGUYỄN THỊ DUY LINH', jobTitle: 'Thủ kho (RCQ)', departmentCode: 'XUONG_SO_CHE', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthiduylinh@safco.vn', role: RoleCode.EMPLOYEE },
-  { employeeCode: 'SAF-0028', fullName: 'PHẠM THỊ HỒNG HOA', jobTitle: 'Phó quản đốc', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'phamthihonghoa@safco.vn', role: RoleCode.DEPARTMENT_LEAD },
+  { employeeCode: 'SAF-0001', fullName: 'LÊ HOÀNG GIANG', jobTitle: 'Tổng giám đốc', departmentCode: 'BGD', hierarchyLevel: HierarchyLevel.SSS, email: 'lehoanggiang', role: RoleCode.DIRECTOR },
+  { employeeCode: 'SAF-0002', fullName: 'TỐNG PHƯỚC THÀNH', jobTitle: 'Quản đốc xưởng', departmentCode: 'BGD', hierarchyLevel: HierarchyLevel.SS, email: 'tongphuocthanh', role: RoleCode.DIRECTOR },
+  { employeeCode: 'SAF-0003', fullName: 'NGUYỄN THỊ NGUYÊN ĐOAN', jobTitle: 'Trưởng nhóm kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.S, email: 'nguyenthinguyendoan', role: RoleCode.DEPARTMENT_LEAD },
+  { employeeCode: 'SAF-0004', fullName: 'VÕ TRƯỜNG LÂM', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'votruonglam', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0005', fullName: 'NGUYỄN HUỲNH LAM', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenhuynhlam', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0006', fullName: 'NGUYỄN THỊ DIỄM TÚ', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthidiemtu', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0007', fullName: 'NGUYỄN PHƯƠNG NGUYÊN', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenphuongnguyen', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0008', fullName: 'TRẦN PHÚC THỊNH', jobTitle: 'Thủ quỹ', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranphucthinh', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0009', fullName: 'NGUYỄN THU HÀ', jobTitle: 'QA/QC', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthuha', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0010', fullName: 'NGUYỄN HUY THÀNH', jobTitle: 'IT', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenhuythanh', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0011', fullName: 'TRẦN NGỌC THẢO LINH', jobTitle: 'HR', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranngocthaolinh', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0012', fullName: 'LÊ THỊ THU HƯƠNG', jobTitle: 'Thủ kho (HK)', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'lethithuhuong', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0013', fullName: 'NGUYỄN THỊ THANH NGÂN', jobTitle: 'Kế toán', departmentCode: 'KT_TH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthithanhngan', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0014', fullName: 'PHAN THỊ MỘNG AN', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'phanthimongan', role: RoleCode.DEPARTMENT_LEAD },
+  { employeeCode: 'SAF-0015', fullName: 'NGUYỄN THỊ LAN HƯỜNG', jobTitle: 'Nhận đơn', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'nguyenthilanhuong', role: RoleCode.DEPARTMENT_LEAD },
+  { employeeCode: 'SAF-0016', fullName: 'MÃ TRÍ HẢI', jobTitle: 'Kinh doanh', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'matrihai', role: RoleCode.DEPARTMENT_LEAD },
+  { employeeCode: 'SAF-0017', fullName: 'NGUYỄN HOÀNG THỤC ĐOAN', jobTitle: 'Nhận đơn', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenhoangthucdoan', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0018', fullName: 'PHẠM VÕ THANH PHONG', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'phamvothanhphong', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0019', fullName: 'TRẦN THỊ HUỆ', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranthihue', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0020', fullName: 'PHẠM TRỌNG LUẬT', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'phamtrongluat', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0021', fullName: 'NGUYỄN MINH CƯỜNG', jobTitle: 'CSKH', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenminhcuong', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0022', fullName: 'NGUYỄN MINH LUÂN', jobTitle: 'CSKH', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenminhluan', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0023', fullName: 'TRỊNH TUẤN KIỆT', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'trinhtuankiet', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0024', fullName: 'TRẦN THỊ CẨM GIANG', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'tranthicamgiang', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0025', fullName: 'NGUYỄN VĂN TIẾN', jobTitle: 'Cung ứng', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenvantien', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0026', fullName: 'NGUYỄN KIM HIỀN', jobTitle: 'QA/QC', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenkimhien', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0027', fullName: 'NGUYỄN THỊ DUY LINH', jobTitle: 'Thủ kho (RCQ)', departmentCode: 'XUONG_SO_CHE', hierarchyLevel: HierarchyLevel.STAFF, email: 'nguyenthiduylinh', role: RoleCode.EMPLOYEE },
+  { employeeCode: 'SAF-0028', fullName: 'PHẠM THỊ HỒNG HOA', jobTitle: 'Phó quản đốc', departmentCode: 'KINH_DOANH', hierarchyLevel: HierarchyLevel.S, email: 'phamthihonghoa', role: RoleCode.DEPARTMENT_LEAD },
 ];
 
 async function main() {
@@ -178,7 +178,7 @@ async function main() {
     }
   }
 
-  const passwordHash = await bcrypt.hash('Safco@2026', 10);
+  const passwordHash = await bcrypt.hash('Safco@2027', 10);
 
   // Soft-remove legacy mock sample accounts so only real SAFCO accounts + technical admin remain
   const legacyEmails = [
@@ -196,12 +196,13 @@ async function main() {
 
   // Ensure technical SUPER_ADMIN exists
   const adminUser = await prisma.user.upsert({
-    where: { email: 'admin@safco.vn' },
+    where: { email: 'admin' },
     update: {
       employeeCode: 'SAF-ADMIN',
       fullName: 'Quản trị Hệ thống',
       jobTitle: 'Quản trị viên hệ thống',
       hierarchyLevel: HierarchyLevel.SSS,
+      passwordHash,
       status: UserStatus.ACTIVE,
       deletedAt: null,
     },
@@ -210,7 +211,7 @@ async function main() {
       fullName: 'Quản trị Hệ thống',
       jobTitle: 'Quản trị viên hệ thống',
       hierarchyLevel: HierarchyLevel.SSS,
-      email: 'admin@safco.vn',
+      email: 'admin',
       passwordHash,
       status: UserStatus.ACTIVE,
     },
