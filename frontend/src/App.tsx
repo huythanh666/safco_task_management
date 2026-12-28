@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
 import { LoadingState } from './components/ui/Feedback';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { RealtimeProvider } from './context/RealtimeContext';
 import { AuditLogsPage } from './pages/AuditLogsPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { CreateTaskPage } from './pages/CreateTaskPage';
@@ -48,7 +49,8 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
+          <RealtimeProvider>
+            <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route
               element={
@@ -119,7 +121,8 @@ export default function App() {
               />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </RealtimeProvider>
         </BrowserRouter>
       </AuthProvider>
     </QueryClientProvider>

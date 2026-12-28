@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma';
 import { AuthUser } from '../../middlewares/auth';
 import { ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeHub } from '../realtime/realtime.service';
 import { assertCanViewTask, isExecutive } from '../tasks/task.policy';
 import { TasksRepository } from '../tasks/tasks.repository';
 
@@ -76,7 +77,12 @@ export class CommentsService {
         },
       });
 
-      const recipients = new Set<number>([...mentionedIds, task.mainAssigneeId, task.createdBy]);
+      const recipients = new Set<number>([
+        ...mentionedIds,
+        task.mainAssigneeId,
+        task.createdBy,
+        ...task.assignees.map((a) => a.userId),
+      ]);
       recipients.delete(user.id);
 
       await NotificationsService.createMany(
@@ -94,6 +100,20 @@ export class CommentsService {
       return comment;
     });
 
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'comment:created',
+      extraUserIds: mentionedIds,
+      payload: {
+        taskCode: task.taskCode,
+        taskTitle: task.title,
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} vừa bình luận tại ${task.taskCode}`,
+        comment: created,
+      },
+    });
+
     return created;
   }
 
@@ -104,13 +124,25 @@ export class CommentsService {
       throw new ForbiddenError('Bạn chỉ có thể sửa bình luận của chính mình.');
     }
 
-    return prisma.taskComment.update({
+    const updated = await prisma.taskComment.update({
       where: { id: commentId },
       data: { content, isEdited: true },
       include: {
         author: { select: { id: true, employeeCode: true, fullName: true, avatarUrl: true } },
       },
     });
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: comment.taskId,
+      event: 'comment:updated',
+      payload: {
+        actorId: user.id,
+        actorName: user.fullName,
+        comment: updated,
+      },
+    });
+
+    return updated;
   }
 
   static async remove(user: AuthUser, commentId: number) {
@@ -123,6 +155,16 @@ export class CommentsService {
     await prisma.taskComment.update({
       where: { id: commentId },
       data: { deletedAt: new Date() },
+    });
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: comment.taskId,
+      event: 'comment:deleted',
+      payload: {
+        actorId: user.id,
+        actorName: user.fullName,
+        commentId,
+      },
     });
   }
 }

@@ -5,6 +5,7 @@ import { startAutomationScheduler, stopAutomationScheduler } from './jobs/automa
 import { startKeepAliveJob, stopKeepAliveJob } from './jobs/keepalive.job';
 import { startEmbeddedReminderWorker, stopEmbeddedReminderWorker } from './jobs/reminder.embedded-worker';
 import { startZaloBotPoller, stopZaloBotPoller } from './jobs/zalo.poller';
+import { RealtimeHub } from './modules/realtime/realtime.service';
 
 const app = createApp();
 
@@ -19,6 +20,7 @@ const server = app.listen(env.PORT, () => {
 
 async function shutdown(signal: string) {
   console.log(`\nReceived ${signal}. Gracefully shutting down...`);
+  RealtimeHub.closeAll();
   stopZaloBotPoller();
   stopAutomationScheduler();
   stopKeepAliveJob();

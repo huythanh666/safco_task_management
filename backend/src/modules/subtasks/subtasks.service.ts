@@ -10,6 +10,7 @@ import {
 } from '../../utils/date';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeHub } from '../realtime/realtime.service';
 import { ZaloService } from '../zalo/zalo.service';
 import { notifyManagersOfBorrowedEmployee, resolveAssignmentAndBorrow } from '../tasks/borrow.helper';
 import {
@@ -228,6 +229,20 @@ export class SubtasksService {
       });
     }
 
+    await RealtimeHub.emitTaskEvent({
+      taskId: parent.id,
+      event: 'task:assigned',
+      extraUserIds: [input.assignedTo],
+      payload: {
+        taskCode: createdSub.subtaskCode,
+        taskTitle: createdSub.title,
+        subtaskId: createdSub.id,
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} vừa giao công việc con ${createdSub.subtaskCode}: "${createdSub.title}"`,
+      },
+    });
+
     return createdSub;
   }
 
@@ -323,7 +338,24 @@ export class SubtasksService {
       onlyTypes: [ReminderType.UNACCEPTED_2H],
     });
 
-    return this.getById(user, subtaskId);
+    const acceptedSub = await this.getById(user, subtaskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: subtask.parentTaskId,
+      event: 'task:accepted',
+      extraUserIds: [subtask.assignedTo, subtask.reviewerId],
+      payload: {
+        taskCode: acceptedSub.subtaskCode,
+        taskTitle: acceptedSub.title,
+        subtaskId: acceptedSub.id,
+        status: acceptedSub.status,
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã tiếp nhận công việc con ${acceptedSub.subtaskCode}`,
+      },
+    });
+
+    return acceptedSub;
   }
 
   static async updateProgress(
@@ -429,7 +461,25 @@ export class SubtasksService {
       text: `SAFCO - THÔNG BÁO HOÀN THÀNH CÔNG VIỆC CON\n\nNhân viên ${user.fullName} đã hoàn thành xong công việc con bạn giao.\nMã việc con: ${subtask.subtaskCode}\nNội dung: ${subtask.title}\nBáo cáo kết quả: ${input.submissionNote}\n\nVui lòng đăng nhập hệ thống để kiểm tra và nghiệm thu.`,
     });
 
-    return this.getById(user, subtaskId);
+    const submittedSub = await this.getById(user, subtaskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: subtask.parentTaskId,
+      event: 'task:updated',
+      extraUserIds: [subtask.assignedTo, subtask.reviewerId],
+      payload: {
+        taskCode: submittedSub.subtaskCode,
+        taskTitle: submittedSub.title,
+        subtaskId: submittedSub.id,
+        status: submittedSub.status,
+        action: 'SUBTASK_SUBMITTED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã nộp kết quả công việc con ${submittedSub.subtaskCode}`,
+      },
+    });
+
+    return submittedSub;
   }
 
   static async approve(user: AuthUser, subtaskId: number, comment?: string) {
@@ -502,7 +552,25 @@ export class SubtasksService {
       });
     }
 
-    return this.getById(user, subtaskId);
+    const approvedSub = await this.getById(user, subtaskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: subtask.parentTaskId,
+      event: 'task:updated',
+      extraUserIds: [subtask.assignedTo, subtask.reviewerId, subtask.assignedBy],
+      payload: {
+        taskCode: approvedSub.subtaskCode,
+        taskTitle: approvedSub.title,
+        subtaskId: approvedSub.id,
+        status: approvedSub.status,
+        action: 'SUBTASK_APPROVED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã duyệt hoàn thành công việc con ${approvedSub.subtaskCode}`,
+      },
+    });
+
+    return approvedSub;
   }
 
   static async requestRevision(user: AuthUser, subtaskId: number, comment: string) {
@@ -552,6 +620,24 @@ export class SubtasksService {
       );
     });
 
-    return this.getById(user, subtaskId);
+    const revisedSub = await this.getById(user, subtaskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: subtask.parentTaskId,
+      event: 'task:updated',
+      extraUserIds: [subtask.assignedTo, subtask.reviewerId],
+      payload: {
+        taskCode: revisedSub.subtaskCode,
+        taskTitle: revisedSub.title,
+        subtaskId: revisedSub.id,
+        status: revisedSub.status,
+        action: 'SUBTASK_REVISION',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} yêu cầu chỉnh sửa công việc con ${revisedSub.subtaskCode}`,
+      },
+    });
+
+    return revisedSub;
   }
 }

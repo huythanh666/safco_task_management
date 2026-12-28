@@ -22,6 +22,7 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 import { AuditService } from '../audit/audit.service';
 import { FileReviewService } from '../files/fileReview.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeHub } from '../realtime/realtime.service';
 import { ZaloService } from '../zalo/zalo.service';
 import {
   CrossDeptBorrowResolution,
@@ -424,6 +425,19 @@ export class TasksService {
       });
     }
 
+    await RealtimeHub.emitTaskEvent({
+      taskId: createdTask.id,
+      event: 'task:assigned',
+      payload: {
+        taskCode: createdTask.taskCode,
+        taskTitle: createdTask.title,
+        status: createdTask.status,
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} vừa giao công việc mới ${createdTask.taskCode}: "${createdTask.title}"`,
+      },
+    });
+
     return createdTask;
   }
 
@@ -467,7 +481,23 @@ export class TasksService {
       });
     });
 
-    return this.getById(user, taskId);
+    const updatedTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      payload: {
+        taskCode: updatedTask.taskCode,
+        taskTitle: updatedTask.title,
+        status: updatedTask.status,
+        action: 'UPDATED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} vừa cập nhật thông tin công việc ${updatedTask.taskCode}`,
+      },
+    });
+
+    return updatedTask;
   }
 
   static async accept(user: AuthUser, taskId: number) {
@@ -526,7 +556,23 @@ export class TasksService {
       onlyTypes: [ReminderType.UNACCEPTED_2H],
     });
 
-    return this.getById(user, taskId);
+    const acceptedTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:accepted',
+      payload: {
+        taskCode: acceptedTask.taskCode,
+        taskTitle: acceptedTask.title,
+        status: acceptedTask.status,
+        action: 'ACCEPTED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã xác nhận tiếp nhận công việc ${acceptedTask.taskCode}`,
+      },
+    });
+
+    return acceptedTask;
   }
 
   static async decline(user: AuthUser, taskId: number, reason: string) {
@@ -601,7 +647,23 @@ export class TasksService {
       });
     }
 
-    return this.getById(user, taskId);
+    const declinedTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:declined',
+      payload: {
+        taskCode: declinedTask.taskCode,
+        taskTitle: declinedTask.title,
+        status: declinedTask.status,
+        action: 'DECLINED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã từ chối tiếp nhận ${declinedTask.taskCode}: ${trimmedReason.slice(0, 80)}`,
+      },
+    });
+
+    return declinedTask;
   }
 
   static async updateProgress(
@@ -657,7 +719,24 @@ export class TasksService {
       });
     });
 
-    return this.getById(user, taskId);
+    const progressedTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      payload: {
+        taskCode: progressedTask.taskCode,
+        taskTitle: progressedTask.title,
+        status: progressedTask.status,
+        progressPercent: progressedTask.progressPercent,
+        action: 'PROGRESS',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} cập nhật tiến độ ${progressedTask.taskCode} lên ${progressedTask.progressPercent}%`,
+      },
+    });
+
+    return progressedTask;
   }
 
   static async submit(user: AuthUser, taskId: number, input: { submissionNote: string; version?: number }) {
@@ -746,7 +825,23 @@ export class TasksService {
       text: `SAFCO - NHÂN VIÊN ĐÃ HOÀN THÀNH CÔNG VIỆC\n\nNhân viên ${user.fullName} đã hoàn thành xong công việc bạn giao.\nMã việc: ${task.taskCode}\nNội dung: ${task.title}\nBáo cáo kết quả: ${input.submissionNote}\n\nVui lòng đăng nhập hệ thống SAFCO Giao Việc để kiểm tra và nghiệm thu.`,
     });
 
-    return this.getById(user, taskId);
+    const submittedTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      payload: {
+        taskCode: submittedTask.taskCode,
+        taskTitle: submittedTask.title,
+        status: submittedTask.status,
+        action: 'SUBMITTED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã nộp kết quả hoàn thành công việc ${submittedTask.taskCode}`,
+      },
+    });
+
+    return submittedTask;
   }
 
   static async approve(user: AuthUser, taskId: number, comment?: string) {
@@ -820,6 +915,20 @@ export class TasksService {
         text: `SAFCO - ĐÃ PHÊ DUYỆT HOÀN THÀNH\n\nCông việc ${approvedTask.taskCode}: "${approvedTask.title}" của bạn đã được ${user.fullName} phê duyệt hoàn thành (100%).`,
       });
     }
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      payload: {
+        taskCode: approvedTask.taskCode,
+        taskTitle: approvedTask.title,
+        status: approvedTask.status,
+        action: 'APPROVED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã phê duyệt hoàn thành công việc ${approvedTask.taskCode}`,
+      },
+    });
 
     return approvedTask;
   }
@@ -1037,7 +1146,24 @@ export class TasksService {
       }
     });
 
-    return this.getById(user, taskId);
+    const updatedTeamTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      extraUserIds: Array.from(oldMemberIds),
+      payload: {
+        taskCode: updatedTeamTask.taskCode,
+        taskTitle: updatedTeamTask.title,
+        status: updatedTeamTask.status,
+        action: 'TEAM_UPDATED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã cập nhật nhóm thực hiện công việc ${updatedTeamTask.taskCode}`,
+      },
+    });
+
+    return updatedTeamTask;
   }
 
   static async requestRevision(user: AuthUser, taskId: number, comment: string) {
@@ -1085,7 +1211,23 @@ export class TasksService {
       );
     });
 
-    return this.getById(user, taskId);
+    const revisedTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      payload: {
+        taskCode: revisedTask.taskCode,
+        taskTitle: revisedTask.title,
+        status: revisedTask.status,
+        action: 'REVISION_REQUIRED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} yêu cầu chỉnh sửa công việc ${revisedTask.taskCode}`,
+      },
+    });
+
+    return revisedTask;
   }
 
   static async cancel(user: AuthUser, taskId: number, reason: string) {
@@ -1127,7 +1269,23 @@ export class TasksService {
 
     await ReminderScheduler.cancelReminders({ taskId });
 
-    return this.getById(user, taskId);
+    const cancelledTask = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:updated',
+      payload: {
+        taskCode: cancelledTask.taskCode,
+        taskTitle: cancelledTask.title,
+        status: cancelledTask.status,
+        action: 'CANCELLED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã hủy công việc ${cancelledTask.taskCode}`,
+      },
+    });
+
+    return cancelledTask;
   }
 
   static async getHistory(user: AuthUser, taskId: number) {

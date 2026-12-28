@@ -11,6 +11,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/erro
 import { sanitizeOriginalFileName, validateUploadedFile } from '../../utils/fileValidator';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { RealtimeHub } from '../realtime/realtime.service';
 import { assertCanViewTask, canManageDepartmentTask, isExecutive } from '../tasks/task.policy';
 import { RecurringTaskService } from '../tasks/recurring.service';
 import { TasksRepository } from '../tasks/tasks.repository';
@@ -253,6 +254,40 @@ export class FilesService {
         },
       });
 
+      if (requiresLeadApproval) {
+        // Only notify group members & Task Lead while waiting for Lead approval (not boss yet!)
+        const groupMemberIds = Array.from(
+          new Set([task.mainAssigneeId, ...task.assignees.map((a) => a.userId)])
+        );
+        await RealtimeHub.emitTaskEvent({
+          taskId,
+          event: 'task:updated',
+          onlyUserIds: groupMemberIds,
+          includeExecutives: false,
+          payload: {
+            taskCode: task.taskCode,
+            taskTitle: task.title,
+            action: 'FILE_UPLOADED_PENDING_LEAD',
+            actorId: user.id,
+            actorName: user.fullName,
+            summary: `${user.fullName} gửi tệp kết quả chờ Trưởng nhóm duyệt tại ${task.taskCode}`,
+          },
+        });
+      } else {
+        await RealtimeHub.emitTaskEvent({
+          taskId,
+          event: 'task:updated',
+          payload: {
+            taskCode: task.taskCode,
+            taskTitle: task.title,
+            action: 'FILE_UPLOADED',
+            actorId: user.id,
+            actorName: user.fullName,
+            summary: `${user.fullName} vừa tải lên ${createdFiles.length} tệp tại ${task.taskCode}`,
+          },
+        });
+      }
+
       return enrichedFiles;
     } catch (err) {
       // Rollback disk files if DB transaction fails
@@ -473,6 +508,27 @@ export class FilesService {
       userAgent: context.userAgent,
       requestId: context.requestId,
       metadata: { taskId: file.taskId, fileName: file.fileName, decision: input.decision, note: trimmedNote },
+    });
+
+    await RealtimeHub.emitTaskEvent({
+      taskId: file.taskId,
+      event: 'task:updated',
+      onlyUserIds:
+        input.decision === 'APPROVE'
+          ? undefined
+          : Array.from(new Set([file.uploadedBy, file.task.mainAssigneeId, ...file.task.assignees.map((a) => a.userId)])),
+      includeExecutives: input.decision === 'APPROVE',
+      payload: {
+        taskCode: file.task.taskCode,
+        taskTitle: file.task.title,
+        action: input.decision === 'APPROVE' ? 'FILE_LEAD_APPROVED' : 'FILE_LEAD_REJECTED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary:
+          input.decision === 'APPROVE'
+            ? `Trưởng nhóm ${user.fullName} đã phê duyệt tệp "${file.fileName}" tại ${file.task.taskCode}`
+            : `Trưởng nhóm ${user.fullName} yêu cầu sửa tệp "${file.fileName}" tại ${file.task.taskCode}`,
+      },
     });
 
     return { fileId: file.id, review };

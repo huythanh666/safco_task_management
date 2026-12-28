@@ -19,6 +19,7 @@ import deadlinesRoutes from './modules/deadlines/deadlines.routes';
 import departmentsRoutes from './modules/departments/departments.routes';
 import filesRoutes from './modules/files/files.routes';
 import notificationsRoutes from './modules/notifications/notifications.routes';
+import realtimeRoutes from './modules/realtime/realtime.routes';
 import reportsRoutes from './modules/reports/reports.routes';
 import rolesRoutes from './modules/roles/roles.routes';
 import settingsRoutes from './modules/settings/settings.routes';
@@ -102,6 +103,8 @@ export function createApp() {
 
   // API v1 Routes
   const v1 = express.Router();
+  // Mount SSE realtime stream before global rate limiter so long-lived streams / reconnects aren't throttled
+  v1.use('/realtime', realtimeRoutes);
   v1.use(apiRateLimiter);
   v1.use('/auth', authRoutes);
   v1.use('/users', usersRoutes);

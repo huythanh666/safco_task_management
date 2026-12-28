@@ -23,6 +23,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { notificationsApi } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
+import { useRealtime } from '../../context/RealtimeContext';
 import { RoleCode } from '../../types';
 import { ROLE_LABELS } from '../../utils/format';
 import { HierarchyBadge } from '../ui/Badges';
@@ -60,6 +61,7 @@ function getInitials(name?: string): string {
 
 export function AppLayout() {
   const { user, logout, hasAnyRole } = useAuth();
+  const { isConnected } = useRealtime();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -206,6 +208,21 @@ export function AppLayout() {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <span
+              className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium md:inline-flex ${
+                isConnected
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-amber-200 bg-amber-50 text-amber-700'
+              }`}
+              title={isConnected ? 'Kết nối cập nhật trực tiếp (Realtime SSE) đang hoạt động' : 'Đang kết nối lại Realtime...'}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isConnected ? 'animate-pulse bg-emerald-500' : 'bg-amber-400'
+                }`}
+              />
+              {isConnected ? 'Trực tuyến' : 'Đang kết nối...'}
+            </span>
             <Link
               to="/notifications"
               className="relative rounded-lg p-2 text-slate-600 transition hover:bg-navy-50 hover:text-navy-800"

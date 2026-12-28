@@ -29,6 +29,7 @@ import { EmployeePicker } from '../components/ui/EmployeePicker';
 import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
 import { TeamMembersPicker } from '../components/ui/TeamMembersPicker';
 import { useAuth } from '../context/AuthContext';
+import { useRealtime } from '../context/RealtimeContext';
 import { BorrowConfirmDetails, SubtaskItem, TaskPriority } from '../types';
 import {
   APPROVAL_STATUS_LABELS,
@@ -47,6 +48,7 @@ export function TaskDetailPage() {
   const navigate = useNavigate();
   const taskId = Number(id);
   const { user, hasAnyRole } = useAuth();
+  const { isConnected } = useRealtime();
   const qc = useQueryClient();
 
   const [actionError, setActionError] = useState<string | null>(null);
@@ -89,12 +91,14 @@ export function TaskDetailPage() {
     queryKey: ['tasks', taskId],
     queryFn: () => tasksApi.getById(taskId),
     enabled: !!taskId,
+    refetchInterval: isConnected ? false : 8000,
   });
 
   const { data: comments } = useQuery({
     queryKey: ['tasks', taskId, 'comments'],
     queryFn: () => commentsApi.listByTask(taskId),
     enabled: !!taskId,
+    refetchInterval: isConnected ? false : 6000,
   });
 
   const { data: reminders } = useQuery({
@@ -614,9 +618,27 @@ export function TaskDetailPage() {
 
           {/* Comments */}
           <div className="card p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-navy-700" />
-              <h2 className="text-base font-semibold text-slate-900">Trao đổi & Bình luận ({comments?.length ?? 0})</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-navy-700" />
+                <h2 className="text-base font-semibold text-slate-900">
+                  Trao đổi &amp; Bình luận ({comments?.length ?? 0})
+                </h2>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  isConnected
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    isConnected ? 'animate-pulse bg-emerald-500' : 'bg-slate-400'
+                  }`}
+                />
+                {isConnected ? 'Realtime' : 'Đồng bộ tự động'}
+              </span>
             </div>
             <div className="space-y-3">
               {comments?.map((c) => (
