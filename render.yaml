@@ -1,4 +1,11 @@
 services:
+  - type: keyvalue
+    name: safco-giao-viec-redis
+    region: singapore
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+
   - type: web
     name: safco-giao-viec-api
     runtime: node
@@ -15,7 +22,14 @@ services:
       - key: APP_TIMEZONE
         value: Asia/Ho_Chi_Minh
       - key: REDIS_ENABLED
-        value: "false"
+        value: "true"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: safco-giao-viec-redis
+          property: connectionString
+      - key: KEEPALIVE_INTERVAL_MINUTES
+        value: "10"
       - key: STORAGE_PROVIDER
         value: LOCAL
       - key: LOCAL_STORAGE_DIR

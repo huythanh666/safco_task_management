@@ -70,6 +70,16 @@ export function createApp() {
     app.use(morgan('dev'));
   }
 
+  // Ultra-fast keep-alive ping (no DB hit, ideal for Render anti-sleep & uptime monitors)
+  app.get('/ping', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      pong: true,
+      service: 'safco-giao-viec-backend',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // Healthcheck
   app.get('/health', async (_req, res) => {
     try {
@@ -78,6 +88,7 @@ export function createApp() {
         success: true,
         status: 'ok',
         service: 'safco-giao-viec-backend',
+        redisEnabled: env.REDIS_ENABLED,
         timezone: env.APP_TIMEZONE,
         timestamp: new Date().toISOString(),
       });

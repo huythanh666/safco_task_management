@@ -30,6 +30,9 @@ const envSchema = z.object({
   ZALO_BOT_TOKEN: z.string().optional().default(''),
   ZALO_BOT_WEBHOOK_SECRET: z.string().optional().default(''),
   ZALO_BOT_INVITE_URL: z.string().optional().default('https://bot.zaloplatforms.com/groups/invite/bot.wUeLkIyj'),
+  RENDER_EXTERNAL_URL: z.string().optional().default(''),
+  KEEPALIVE_URL: z.string().optional().default(''),
+  KEEPALIVE_INTERVAL_MINUTES: z.coerce.number().int().positive().default(10),
 });
 
 const parsed = envSchema.safeParse(process.env);
