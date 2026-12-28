@@ -68,7 +68,7 @@ export function AppLayout() {
   const { data: notifSummary } = useQuery({
     queryKey: ['notifications', 'header'],
     queryFn: () => notificationsApi.list({ page: 1, limit: 1, unreadOnly: true }),
-    refetchInterval: 30000,
+    refetchInterval: 10000,
     enabled: !!user,
   });
 

@@ -32,11 +32,13 @@ export function DashboardPage() {
   const { data: dashboard, isLoading, error } = useQuery({
     queryKey: ['reports', 'dashboard'],
     queryFn: reportsApi.dashboard,
+    refetchInterval: 12000,
   });
 
   const { data: recentTasks } = useQuery({
     queryKey: ['tasks', 'recent-dashboard'],
     queryFn: () => tasksApi.list({ page: 1, limit: 6, sortBy: 'currentDeadline', sortOrder: 'asc' }),
+    refetchInterval: 10000,
   });
 
   if (isLoading) return <LoadingState label="Đang tổng hợp số liệu điều hành..." />;

@@ -50,6 +50,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
   const esRef = useRef<EventSource | null>(null);
   const retryTimerRef = useRef<number | null>(null);
+  const watchdogTimerRef = useRef<number | null>(null);
   const retryDelayRef = useRef<number>(2000);
 
   const dismissToast = useCallback((id: string) => {
@@ -74,7 +75,15 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const clearWatchdog = () => {
+      if (watchdogTimerRef.current !== null) {
+        window.clearTimeout(watchdogTimerRef.current);
+        watchdogTimerRef.current = null;
+      }
+    };
+
     const cleanup = () => {
+      clearWatchdog();
       if (retryTimerRef.current !== null) {
         window.clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
@@ -93,6 +102,33 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     let cancelled = false;
 
+    const scheduleReconnect = () => {
+      if (cancelled) return;
+      clearWatchdog();
+      setIsConnected(false);
+      if (esRef.current) {
+        esRef.current.close();
+        esRef.current = null;
+      }
+      if (retryTimerRef.current !== null) return;
+      const delay = retryDelayRef.current;
+      retryDelayRef.current = Math.min(delay * 1.6, 12000);
+      retryTimerRef.current = window.setTimeout(async () => {
+        retryTimerRef.current = null;
+        if (cancelled) return;
+        await ensureFreshAccessToken().catch(() => null);
+        if (!cancelled) connect();
+      }, delay);
+    };
+
+    const armWatchdog = () => {
+      clearWatchdog();
+      // Server sends active `event: ping` every 15s; if silent > 35s, force clean reconnect
+      watchdogTimerRef.current = window.setTimeout(() => {
+        scheduleReconnect();
+      }, 35000);
+    };
+
     const connect = () => {
       if (cancelled) return;
       const token = tokenStorage.getAccess();
@@ -107,8 +143,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       }
 
       const url = `${API_BASE_URL}/realtime/stream?token=${encodeURIComponent(token)}`;
-      const es = new EventSource(url, { withCredentials: true });
+      // JWT is passed explicitly in query string, so no cross-site cookie dependency needed
+      const es = new EventSource(url);
       esRef.current = es;
+      armWatchdog();
 
       const parsePayload = (ev: MessageEvent): RealtimePayload | null => {
         try {
@@ -118,157 +156,180 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         }
       };
 
-      const invalidateGlobalLists = (taskId?: number) => {
-        if (taskId) {
-          qc.invalidateQueries({ queryKey: ['tasks', taskId] });
-          qc.invalidateQueries({ queryKey: ['tasks', taskId, 'comments'] });
-          qc.invalidateQueries({ queryKey: ['tasks', taskId, 'reminders'] });
+      const invalidateGlobalLists = (rawTaskId?: number) => {
+        const tid = rawTaskId ? Number(rawTaskId) : undefined;
+        if (tid) {
+          qc.invalidateQueries({ queryKey: ['tasks', tid], refetchType: 'active' });
+          qc.invalidateQueries({ queryKey: ['tasks', tid, 'comments'], refetchType: 'active' });
+          qc.invalidateQueries({ queryKey: ['tasks', tid, 'reminders'], refetchType: 'active' });
         }
-        qc.invalidateQueries({ queryKey: ['tasks'] });
-        qc.invalidateQueries({ queryKey: ['subtasks'] });
-        qc.invalidateQueries({ queryKey: ['notifications'] });
-        qc.invalidateQueries({ queryKey: ['reports'] });
-        qc.invalidateQueries({ queryKey: ['deadlines'] });
+        qc.invalidateQueries({ queryKey: ['tasks'], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['subtasks'], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['notifications'], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['reports'], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['deadlines'], refetchType: 'active' });
       };
 
       es.addEventListener('connected', () => {
         retryDelayRef.current = 2000;
         setIsConnected(true);
         setLastEventAt(new Date().toISOString());
+        armWatchdog();
+      });
+
+      es.addEventListener('ping', () => {
+        setIsConnected(true);
+        armWatchdog();
       });
 
       es.addEventListener('comment:created', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
-        if (!data || !data.taskId) return;
+        const tid = data?.taskId ? Number(data.taskId) : undefined;
+        if (!data || !tid) return;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
 
         // Optimistically inject new comment into cache for instant chat-like update
         if (data.comment) {
-          qc.setQueryData<TaskCommentItem[]>(['tasks', data.taskId, 'comments'], (old) => {
+          qc.setQueryData<TaskCommentItem[]>(['tasks', tid, 'comments'], (old) => {
             if (!old) return [data.comment!];
             if (old.some((c) => c.id === data.comment!.id)) return old;
             return [...old, data.comment!];
           });
         }
-        qc.invalidateQueries({ queryKey: ['tasks', data.taskId, 'comments'] });
-        qc.invalidateQueries({ queryKey: ['tasks', data.taskId] });
-        qc.invalidateQueries({ queryKey: ['notifications'] });
+        qc.invalidateQueries({ queryKey: ['tasks', tid, 'comments'], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['tasks', tid], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['notifications'], refetchType: 'active' });
 
         if (data.actorId !== user.id) {
           pushToast({
             kind: 'comment',
-            title: `Bình luận mới • ${data.taskCode ?? `#${data.taskId}`}`,
+            title: `Bình luận mới • ${data.taskCode ?? `#${tid}`}`,
             body: `${data.actorName ?? 'Đồng nghiệp'}: ${data.comment?.content?.slice(0, 120) ?? ''}`,
-            taskId: data.taskId,
+            taskId: tid,
           });
         }
       });
 
       es.addEventListener('comment:updated', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
-        if (!data || !data.taskId) return;
+        const tid = data?.taskId ? Number(data.taskId) : undefined;
+        if (!data || !tid) return;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
-        qc.invalidateQueries({ queryKey: ['tasks', data.taskId, 'comments'] });
+        qc.invalidateQueries({ queryKey: ['tasks', tid, 'comments'], refetchType: 'active' });
       });
 
       es.addEventListener('comment:deleted', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
-        if (!data || !data.taskId) return;
+        const tid = data?.taskId ? Number(data.taskId) : undefined;
+        if (!data || !tid) return;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
         if (data.commentId) {
-          qc.setQueryData<TaskCommentItem[]>(['tasks', data.taskId, 'comments'], (old) =>
+          qc.setQueryData<TaskCommentItem[]>(['tasks', tid, 'comments'], (old) =>
             old ? old.filter((c) => c.id !== data.commentId) : old
           );
         }
-        qc.invalidateQueries({ queryKey: ['tasks', data.taskId, 'comments'] });
+        qc.invalidateQueries({ queryKey: ['tasks', tid, 'comments'], refetchType: 'active' });
       });
 
       es.addEventListener('task:assigned', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
         if (!data) return;
+        const tid = data.taskId ? Number(data.taskId) : undefined;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
-        invalidateGlobalLists(data.taskId);
+        invalidateGlobalLists(tid);
 
         if (data.actorId !== user.id) {
           pushToast({
             kind: 'assigned',
             title: `Công việc mới • ${data.taskCode ?? ''}`,
             body: data.summary ?? `${data.actorName ?? 'Cấp trên'} vừa giao việc mới cho bạn`,
-            taskId: data.taskId,
+            taskId: tid,
           });
         }
       });
 
       es.addEventListener('task:accepted', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
         if (!data) return;
+        const tid = data.taskId ? Number(data.taskId) : undefined;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
-        invalidateGlobalLists(data.taskId);
+        invalidateGlobalLists(tid);
 
         if (data.actorId !== user.id) {
           pushToast({
             kind: 'accepted',
             title: `Đã tiếp nhận công việc • ${data.taskCode ?? ''}`,
             body: data.summary ?? `${data.actorName ?? 'Nhân viên'} đã xác nhận nhận việc`,
-            taskId: data.taskId,
+            taskId: tid,
           });
         }
       });
 
       es.addEventListener('task:declined', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
         if (!data) return;
+        const tid = data.taskId ? Number(data.taskId) : undefined;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
-        invalidateGlobalLists(data.taskId);
+        invalidateGlobalLists(tid);
 
         if (data.actorId !== user.id) {
           pushToast({
             kind: 'declined',
             title: `Từ chối tiếp nhận • ${data.taskCode ?? ''}`,
             body: data.summary ?? `${data.actorName ?? 'Nhân viên'} đã từ chối nhận việc`,
-            taskId: data.taskId,
+            taskId: tid,
           });
         }
       });
 
       es.addEventListener('task:updated', (ev) => {
+        armWatchdog();
         const data = parsePayload(ev as MessageEvent);
         if (!data) return;
+        const tid = data.taskId ? Number(data.taskId) : undefined;
         setLastEventAt(data.emittedAt ?? new Date().toISOString());
-        invalidateGlobalLists(data.taskId);
+        invalidateGlobalLists(tid);
 
         if (data.actorId !== user.id && data.summary) {
           pushToast({
             kind: 'updated',
             title: `Cập nhật công việc • ${data.taskCode ?? ''}`,
             body: data.summary,
-            taskId: data.taskId,
+            taskId: tid,
           });
         }
       });
 
       es.onerror = () => {
-        setIsConnected(false);
-        es.close();
-        if (esRef.current === es) {
-          esRef.current = null;
-        }
-        if (!cancelled) {
-          const delay = retryDelayRef.current;
-          retryDelayRef.current = Math.min(delay * 1.8, 15000);
-          retryTimerRef.current = window.setTimeout(async () => {
-            if (cancelled) return;
-            // Attempt silent token refresh in case accessToken expired before reconnecting SSE
-            await ensureFreshAccessToken().catch(() => null);
-            if (!cancelled) connect();
-          }, delay);
-        }
+        scheduleReconnect();
       };
     };
+
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === 'visible') {
+        qc.invalidateQueries({ queryKey: ['tasks'], refetchType: 'active' });
+        qc.invalidateQueries({ queryKey: ['notifications'], refetchType: 'active' });
+        if (!esRef.current || esRef.current.readyState === EventSource.CLOSED) {
+          retryDelayRef.current = 2000;
+          connect();
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityOrOnline);
+    window.addEventListener('online', handleVisibilityOrOnline);
 
     connect();
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityOrOnline);
+      window.removeEventListener('online', handleVisibilityOrOnline);
       cleanup();
     };
   }, [user, tokenVersion, qc, pushToast]);

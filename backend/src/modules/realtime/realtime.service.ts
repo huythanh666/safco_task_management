@@ -31,15 +31,19 @@ class RealtimeHubImpl {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('Content-Encoding', 'none');
     res.setHeader('X-Accel-Buffering', 'no');
+    res.socket?.setKeepAlive?.(true, 15000);
+    res.socket?.setNoDelay?.(true);
     res.flushHeaders?.();
 
     const id = crypto.randomUUID();
     const isExecutive =
       user.roles.includes(RoleCode.SUPER_ADMIN) || user.roles.includes(RoleCode.DIRECTOR);
 
-    // Send immediate handshake + retry directive (3s)
-    res.write('retry: 3000\n');
+    // Flush any proxy buffer immediately with a 2KB SSE comment + 2s retry + connected packet
+    res.write(`:${' '.repeat(2048)}\n\n`);
+    res.write('retry: 2000\n');
     this.writePacket(res, 'connected', {
       clientId: id,
       userId: user.id,
@@ -48,11 +52,11 @@ class RealtimeHubImpl {
 
     const heartbeatTimer = setInterval(() => {
       try {
-        res.write(`: ping ${Date.now()}\n\n`);
+        res.write(`event: ping\ndata: {"ts":${Date.now()}}\n\n`);
       } catch {
         this.removeClient(client);
       }
-    }, 25000);
+    }, 15000);
 
     const client: SseClient = {
       id,

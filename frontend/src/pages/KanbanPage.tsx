@@ -24,6 +24,7 @@ export function KanbanPage() {
   const { data: columns, isLoading, error } = useQuery({
     queryKey: ['tasks', 'kanban', departmentId],
     queryFn: () => tasksApi.kanban(departmentId ? Number(departmentId) : undefined),
+    refetchInterval: 10000,
   });
 
   return (

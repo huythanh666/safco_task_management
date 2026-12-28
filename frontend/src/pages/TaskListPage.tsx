@@ -37,6 +37,7 @@ export function TaskListPage() {
         departmentId: departmentId ? Number(departmentId) : undefined,
         deadlineState: deadlineState || undefined,
       }),
+    refetchInterval: 8000,
   });
 
   return (

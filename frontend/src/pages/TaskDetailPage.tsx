@@ -91,14 +91,14 @@ export function TaskDetailPage() {
     queryKey: ['tasks', taskId],
     queryFn: () => tasksApi.getById(taskId),
     enabled: !!taskId,
-    refetchInterval: isConnected ? false : 8000,
+    refetchInterval: 6000,
   });
 
   const { data: comments } = useQuery({
     queryKey: ['tasks', taskId, 'comments'],
     queryFn: () => commentsApi.listByTask(taskId),
     enabled: !!taskId,
-    refetchInterval: isConnected ? false : 6000,
+    refetchInterval: 4000,
   });
 
   const { data: reminders } = useQuery({
