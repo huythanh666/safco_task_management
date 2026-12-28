@@ -16,8 +16,10 @@ export const tokenStorage = {
   },
 };
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/+$/, '');
+
 export const apiClient = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
+  baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -39,7 +41,7 @@ async function performRefresh(): Promise<string | null> {
   if (!refreshToken) return null;
   try {
     const res = await axios.post(
-      `${import.meta.env.VITE_API_BASE_URL || '/api/v1'}/auth/refresh`,
+      `${API_BASE_URL}/auth/refresh`,
       { refreshToken },
       { withCredentials: true }
     );

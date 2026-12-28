@@ -1,4 +1,5 @@
 import { Queue } from 'bullmq';
+import { env } from '../config/env';
 import { getRedisConnectionOptions } from '../config/redis';
 
 export const REMINDER_QUEUE_NAME = 'safco-task-reminders';
@@ -9,7 +10,10 @@ export interface ReminderJobData {
 
 let reminderQueue: Queue<ReminderJobData> | null = null;
 
-export function getReminderQueue(): Queue<ReminderJobData> {
+export function getReminderQueue(): Queue<ReminderJobData> | null {
+  if (!env.REDIS_ENABLED) {
+    return null;
+  }
   if (!reminderQueue) {
     reminderQueue = new Queue<ReminderJobData>(REMINDER_QUEUE_NAME, {
       connection: getRedisConnectionOptions(),

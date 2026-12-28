@@ -1,0 +1,48 @@
+services:
+  - type: web
+    name: safco-giao-viec-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build:render
+    startCommand: npm run start:render
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_TIMEZONE
+        value: Asia/Ho_Chi_Minh
+      - key: REDIS_ENABLED
+        value: "false"
+      - key: STORAGE_PROVIDER
+        value: LOCAL
+      - key: LOCAL_STORAGE_DIR
+        value: /tmp/safco_uploads
+      - key: MAX_DOCUMENT_SIZE_MB
+        value: "25"
+      - key: MAX_MEDIA_SIZE_MB
+        value: "100"
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES_DAYS
+        value: "7"
+      - key: ZALO_PROVIDER_MODE
+        value: LIVE
+      - key: ZALO_BOT_INVITE_URL
+        value: https://bot.zaloplatforms.com/groups/invite/bot.wUeLkIyj
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: ENCRYPTION_KEY
+        value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: ZALO_BOT_TOKEN
+        sync: false
+      - key: ZALO_BOT_WEBHOOK_SECRET
+        sync: false

@@ -176,17 +176,21 @@ export class ReminderScheduler {
       });
 
       const delay = Math.max(0, m.scheduledAt.getTime() - Date.now());
-      try {
-        const jobId = `rem_${reminder.id}`;
-        await queue.add('send-reminder', { reminderId: reminder.id }, { delay, jobId });
-        const updated = await prisma.taskReminder.update({
-          where: { id: reminder.id },
-          data: { bullmqJobId: jobId },
-        });
-        createdOrExisting.push(updated);
-      } catch (err) {
-        // Never block main workflow if Redis is temporarily down; reconciliation sweep will pick it up
-        console.warn(`[ReminderScheduler] Redis enqueue failed for reminder ${reminder.id}:`, err);
+      if (queue) {
+        try {
+          const jobId = `rem_${reminder.id}`;
+          await queue.add('send-reminder', { reminderId: reminder.id }, { delay, jobId });
+          const updated = await prisma.taskReminder.update({
+            where: { id: reminder.id },
+            data: { bullmqJobId: jobId },
+          });
+          createdOrExisting.push(updated);
+        } catch (err) {
+          // Never block main workflow if Redis is temporarily down; automation sweep will pick it up
+          console.warn(`[ReminderScheduler] Redis enqueue failed for reminder ${reminder.id}:`, err);
+          createdOrExisting.push(reminder);
+        }
+      } else {
         createdOrExisting.push(reminder);
       }
     }
@@ -220,11 +224,13 @@ export class ReminderScheduler {
     // Best-effort remove delayed jobs from BullMQ
     try {
       const queue = getReminderQueue();
-      for (const r of pending) {
-        if (r.bullmqJobId) {
-          const job = await queue.getJob(r.bullmqJobId);
-          if (job) {
-            await job.remove().catch(() => {});
+      if (queue) {
+        for (const r of pending) {
+          if (r.bullmqJobId) {
+            const job = await queue.getJob(r.bullmqJobId);
+            if (job) {
+              await job.remove().catch(() => {});
+            }
           }
         }
       }

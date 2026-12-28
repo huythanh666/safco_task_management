@@ -5,13 +5,20 @@ import { AuthService } from './auth.service';
 
 const REFRESH_COOKIE_NAME = 'safco_refresh_token';
 
+function getCookieOptions() {
+  const isProd = env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
+    path: '/api/v1/auth',
+  };
+}
+
 function setRefreshCookie(res: Response, token: string) {
   res.cookie(REFRESH_COOKIE_NAME, token, {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    ...getCookieOptions(),
     maxAge: env.JWT_REFRESH_EXPIRES_DAYS * 24 * 60 * 60 * 1000,
-    path: '/api/v1/auth',
   });
 }
 
@@ -50,7 +57,7 @@ export class AuthController {
     try {
       const token = req.body?.refreshToken || req.cookies?.[REFRESH_COOKIE_NAME];
       await AuthService.logout(token, req.user?.id, res.locals.requestId);
-      res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
+      res.clearCookie(REFRESH_COOKIE_NAME, getCookieOptions());
       return sendSuccess(res, { message: 'Đăng xuất thành công.' });
     } catch (err) {
       next(err);
@@ -70,7 +77,7 @@ export class AuthController {
     try {
       const { currentPassword, newPassword } = req.body;
       await AuthService.changePassword(req.user!.id, currentPassword, newPassword, res.locals.requestId);
-      res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/v1/auth' });
+      res.clearCookie(REFRESH_COOKIE_NAME, getCookieOptions());
       return sendSuccess(res, { message: 'Đổi mật khẩu thành công. Vui lòng đăng nhập lại.' });
     } catch (err) {
       next(err);

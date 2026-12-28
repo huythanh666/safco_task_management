@@ -33,9 +33,25 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.use(requestIdMiddleware);
   app.use(helmet());
+  const allowedOrigins = env.CORS_ORIGIN.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(',').map((o) => o.trim()),
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        const clean = origin.replace(/\/+$/, '');
+        const matched = allowedOrigins.some((pattern) => {
+          if (pattern === '*') return true;
+          if (pattern.includes('*')) {
+            const regex = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+            return regex.test(clean);
+          }
+          return pattern === clean;
+        });
+        return callback(null, matched);
+      },
       credentials: true,
     })
   );
