@@ -143,6 +143,15 @@ export class TasksController {
     }
   }
 
+  static async updateTeam(req: Request, res: Response, next: NextFunction) {
+    try {
+      const task = await TasksService.updateTeam(req.user!, Number(req.params.id), req.body);
+      return sendSuccess(res, task);
+    } catch (err) {
+      next(err);
+    }
+  }
+
   static async history(req: Request, res: Response, next: NextFunction) {
     try {
       const data = await TasksService.getHistory(req.user!, Number(req.params.id));

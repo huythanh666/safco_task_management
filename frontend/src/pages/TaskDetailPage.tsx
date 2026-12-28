@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   CalendarClock,
   CheckCircle,
+  Crown,
   Edit3,
   GitBranch,
   History,
@@ -14,7 +15,9 @@ import {
   Repeat,
   RotateCcw,
   Send,
+  ShieldCheck,
   UserCheck,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -24,6 +27,7 @@ import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
 import { EmployeePicker } from '../components/ui/EmployeePicker';
 import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
+import { TeamMembersPicker } from '../components/ui/TeamMembersPicker';
 import { useAuth } from '../context/AuthContext';
 import { BorrowConfirmDetails, SubtaskItem, TaskPriority } from '../types';
 import {
@@ -74,6 +78,10 @@ export function TaskDetailPage() {
   const [subPriority, setSubPriority] = useState<TaskPriority>('MEDIUM');
   const [subDeadline, setSubDeadline] = useState('');
   const [borrowSubPrompt, setBorrowSubPrompt] = useState<BorrowConfirmDetails | null>(null);
+
+  const [showTeamModal, setShowTeamModal] = useState(false);
+  const [editTeamMemberIds, setEditTeamMemberIds] = useState<number[]>([]);
+  const [editTeamLeadId, setEditTeamLeadId] = useState<number | null>(null);
 
   const [commentText, setCommentText] = useState('');
 
@@ -272,6 +280,22 @@ export function TaskDetailPage() {
     onError: (e) => setActionError(extractApiError(e)),
   });
 
+  const updateTeamMut = useMutation({
+    mutationFn: () => {
+      if (!editTeamLeadId) throw new Error('Vui lòng chỉ định Trưởng nhóm công việc');
+      return tasksApi.updateTeam(taskId, {
+        leadUserId: editTeamLeadId,
+        collaboratorIds: editTeamMemberIds.filter((uid) => uid !== editTeamLeadId),
+      });
+    },
+    onSuccess: () => {
+      setShowTeamModal(false);
+      setActionError(null);
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
   const subtaskActionMut = useMutation({
     mutationFn: async (args: { type: 'accept' | 'submit' | 'approve' | 'revise'; subtask: SubtaskItem }) => {
       if (args.type === 'accept') return subtasksApi.accept(args.subtask.id);
@@ -290,12 +314,29 @@ export function TaskDetailPage() {
   const isLedDept =
     !!task.assignedDepartmentId &&
     (user?.ledDepartments.some((d) => d.id === task.assignedDepartmentId) ?? false);
-  const isAssignee = task.mainAssigneeId === user?.id || task.assignees.some((a) => a.userId === user?.id);
+  const isTaskLead = task.mainAssigneeId === user?.id;
+  const collaborators = task.assignees.filter((a) => a.userId !== task.mainAssigneeId);
+  const hasGroupMembers = collaborators.length > 0;
+  const isCollaborator = !isTaskLead && collaborators.some((a) => a.userId === user?.id);
+  const isBossOnly = !isTaskLead && !isCollaborator && (isExec || task.createdBy === user?.id);
+  const isAssignee = isTaskLead || isCollaborator;
   const isActive = task.status !== 'COMPLETED' && task.status !== 'CANCELLED';
   const canWork = isActive && (isAssignee || (task.assignmentType === 'DEPARTMENT' && isLedDept));
-  const canCreateSubtask = isActive && (isLedDept || isExec || task.mainAssigneeId === user?.id);
+  const canSubmitTask = canWork && (!hasGroupMembers || isTaskLead || (task.assignmentType === 'DEPARTMENT' && isLedDept));
+  const canCreateSubtask = isActive && (isLedDept || isExec || isTaskLead);
   const canApproveTask = task.status === 'SUBMITTED' && (isExec || task.createdBy === user?.id);
+  const canManageTeam = isActive && (isExec || task.createdBy === user?.id);
+  const pendingLeadFilesCount = (task.files ?? []).filter(
+    (f) => f.review?.status === 'PENDING_LEAD_APPROVAL'
+  ).length;
   const declinedReasonText = extractDeclineReason(task.submissionNote);
+
+  const openEditTeamModal = () => {
+    const memberIds = Array.from(new Set([task.mainAssigneeId, ...collaborators.map((c) => c.userId)]));
+    setEditTeamMemberIds(memberIds);
+    setEditTeamLeadId(task.mainAssigneeId);
+    setShowTeamModal(true);
+  };
 
   return (
     <div className="space-y-6">
@@ -310,6 +351,12 @@ export function TaskDetailPage() {
             <span className="font-mono text-xs font-semibold text-slate-500">{task.taskCode}</span>
             <StatusBadge status={task.status} submissionNote={task.submissionNote} />
             <PriorityBadge priority={task.priority} />
+            {hasGroupMembers && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                <Users className="h-3 w-3" />
+                Nhóm ({1 + collaborators.length} người)
+              </span>
+            )}
             {task.recurrence?.type === 'WEEKLY' && (
               <span className="inline-flex items-center gap-1 rounded-full border border-leaf-300 bg-leaf-50 px-2.5 py-0.5 text-xs font-semibold text-leaf-700">
                 <Repeat className="h-3 w-3" />
@@ -322,7 +369,7 @@ export function TaskDetailPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {canWork && (task.status === 'PENDING_ACCEPTANCE' || task.status === 'NEW') && (
+          {canSubmitTask && (task.status === 'PENDING_ACCEPTANCE' || task.status === 'NEW') && (
             <>
               <button onClick={() => acceptMut.mutate()} disabled={acceptMut.isPending} className="btn-primary">
                 <CheckCircle className="h-4 w-4" />
@@ -348,22 +395,26 @@ export function TaskDetailPage() {
               >
                 Cập nhật tiến độ
               </button>
-              <button onClick={() => setShowSubmitModal(true)} className="btn-success">
-                <Send className="h-4 w-4" />
-                Nộp kết quả
-              </button>
-              <button
-                onClick={() => {
-                  setExtDeadline(
-                    toLocalDateTimeInputValue(new Date(new Date(task.currentDeadline).getTime() + 48 * 3600 * 1000))
-                  );
-                  setShowExtModal(true);
-                }}
-                className="btn-secondary"
-              >
-                <CalendarClock className="h-4 w-4" />
-                Xin gia hạn
-              </button>
+              {canSubmitTask && (
+                <>
+                  <button onClick={() => setShowSubmitModal(true)} className="btn-success">
+                    <Send className="h-4 w-4" />
+                    Nộp kết quả
+                  </button>
+                  <button
+                    onClick={() => {
+                      setExtDeadline(
+                        toLocalDateTimeInputValue(new Date(new Date(task.currentDeadline).getTime() + 48 * 3600 * 1000))
+                      );
+                      setShowExtModal(true);
+                    }}
+                    className="btn-secondary"
+                  >
+                    <CalendarClock className="h-4 w-4" />
+                    Xin gia hạn
+                  </button>
+                </>
+              )}
             </>
           )}
           {canApproveTask && (
@@ -394,6 +445,37 @@ export function TaskDetailPage() {
       </div>
 
       {actionError && <ErrorAlert message={actionError} />}
+
+      {isTaskLead && pendingLeadFilesCount > 0 && isActive && (
+        <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <div>
+            <div className="font-semibold">
+              Có {pendingLeadFilesCount} tệp kết quả từ thành viên nhóm đang chờ bạn phê duyệt
+            </div>
+            <p className="mt-0.5 text-xs text-amber-800">
+              Với vai trò <strong>Trưởng nhóm công việc</strong>, vui lòng kiểm tra và bấm{' '}
+              <strong>Duyệt tệp</strong> (hoặc <strong>Yêu cầu sửa</strong>) ở mục <em>Tệp đính kèm</em> bên dưới trước
+              khi nộp kết quả lên cấp trên ({task.creator.fullName}).
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isCollaborator && isActive && (
+        <div className="flex items-start gap-3 rounded-xl border border-navy-200 bg-navy-50/70 px-4 py-3 text-sm text-navy-900">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-navy-700" />
+          <div>
+            <div className="font-semibold">Bạn đang tham gia với vai trò Thành viên phối hợp trong nhóm</div>
+            <p className="mt-0.5 text-xs text-slate-700">
+              Khi hoàn thành phần việc của mình, hãy tải tệp <strong>Kết quả hoàn thành (RESULT)</strong> tại mục{' '}
+              <em>Tệp đính kèm</em> bên dưới. Tệp sẽ được chuyển tới Trưởng nhóm{' '}
+              <strong>{task.mainAssignee.fullName}</strong> kiểm tra &amp; phê duyệt trước khi Trưởng nhóm nộp kết quả
+              chính thức lên cấp trên.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Main 2-column grid */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
@@ -523,6 +605,11 @@ export function TaskDetailPage() {
             canUpload={isActive}
             currentUserId={user?.id}
             isManager={isExec || isLedDept}
+            taskLeadName={task.mainAssignee.fullName}
+            isTaskLead={isTaskLead}
+            isCollaborator={isCollaborator}
+            isBossOnly={isBossOnly}
+            hasGroupMembers={hasGroupMembers}
           />
 
           {/* Comments */}
@@ -589,6 +676,73 @@ export function TaskDetailPage() {
               </span>
             </div>
           </div>
+
+          {/* Group Execution & Task Lead Card */}
+          {(hasGroupMembers || canManageTeam) && (
+            <div className="card p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-slate-500">
+                  <Users className="h-4 w-4 text-navy-700" />
+                  Nhóm thực hiện ({1 + collaborators.length})
+                </h2>
+                {canManageTeam && (
+                  <button
+                    type="button"
+                    onClick={openEditTeamModal}
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                  >
+                    <Edit3 className="h-3 w-3" />
+                    {hasGroupMembers ? 'Sửa nhóm' : 'Thêm thành viên'}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="rounded-lg border border-amber-300 bg-amber-50/70 px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">{task.mainAssignee.fullName}</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                      <Crown className="h-2.5 w-2.5" />
+                      Trưởng nhóm
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-600">
+                    {task.mainAssignee.employeeCode} • Duyệt tệp kết quả &amp; nộp lên cấp trên
+                  </div>
+                </div>
+
+                {collaborators.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-slate-500">
+                      Thành viên phối hợp ({collaborators.length}):
+                    </div>
+                    {collaborators.map((c) => (
+                      <div
+                        key={c.userId}
+                        className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-slate-800">{c.user.fullName}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {c.user.employeeCode}
+                            {c.user.jobTitle ? ` • ${c.user.jobTitle}` : ''}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-medium text-slate-700">
+                          Phối hợp
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Đang giao cá nhân. Cấp trên có thể bấm &ldquo;Thêm thành viên&rdquo; để lập nhóm và chọn Trưởng nhóm
+                    duyệt tệp kết quả.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Weekly Recurrence Card */}
           {task.recurrence?.type === 'WEEKLY' && (
@@ -812,6 +966,15 @@ export function TaskDetailPage() {
 
       <Modal open={showSubmitModal} title="Nộp kết quả hoàn thành" onClose={() => setShowSubmitModal(false)}>
         <div className="space-y-4">
+          {pendingLeadFilesCount > 0 && (
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                Hiện vẫn còn <strong>{pendingLeadFilesCount} tệp kết quả</strong> của thành viên nhóm đang chờ bạn phê
+                duyệt. Vui lòng duyệt hoặc yêu cầu chỉnh sửa hết các tệp đó trước khi nộp kết quả lên cấp trên.
+              </span>
+            </div>
+          )}
           <div>
             <label className="label-field">Báo cáo kết quả thực hiện *</label>
             <textarea
@@ -828,7 +991,7 @@ export function TaskDetailPage() {
             </button>
             <button
               onClick={() => submitMut.mutate()}
-              disabled={submitMut.isPending || submissionNote.trim().length < 2}
+              disabled={submitMut.isPending || submissionNote.trim().length < 2 || pendingLeadFilesCount > 0}
               className="btn-success"
             >
               Xác nhận nộp kết quả
@@ -1038,6 +1201,40 @@ export function TaskDetailPage() {
               className="btn-danger"
             >
               {declineMut.isPending ? 'Đang gửi...' : 'Xác nhận từ chối'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={showTeamModal}
+        title="Điều chỉnh nhóm thực hiện & Trưởng nhóm công việc"
+        onClose={() => setShowTeamModal(false)}
+        maxWidth="max-w-2xl"
+      >
+        <div className="space-y-4">
+          <TeamMembersPicker
+            employees={eligibleSubordinates}
+            departments={departments ?? []}
+            memberIds={editTeamMemberIds}
+            leadUserId={editTeamLeadId}
+            onChange={({ memberIds, leadUserId }) => {
+              setEditTeamMemberIds(memberIds);
+              setEditTeamLeadId(leadUserId);
+            }}
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowTeamModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => updateTeamMut.mutate()}
+              disabled={updateTeamMut.isPending || editTeamMemberIds.length === 0 || !editTeamLeadId}
+              className="btn-primary"
+            >
+              <Users className="h-4 w-4" />
+              {updateTeamMut.isPending ? 'Đang lưu...' : 'Lưu nhóm thực hiện'}
             </button>
           </div>
         </div>

@@ -91,4 +91,27 @@ export class FilesController {
       next(err);
     }
   }
+
+  static async review(req: Request, res: Response, next: NextFunction) {
+    try {
+      const fileId = Number(req.params.id);
+      const decision = String(req.body?.decision || '').toUpperCase();
+      if (decision !== 'APPROVE' && decision !== 'REJECT') {
+        throw new BadRequestError('Quyết định duyệt tệp phải là APPROVE hoặc REJECT.');
+      }
+      const result = await FilesService.reviewFile(
+        req.user!,
+        fileId,
+        { decision: decision as 'APPROVE' | 'REJECT', note: req.body?.note },
+        {
+          ipAddress: req.ip,
+          userAgent: req.get('user-agent'),
+          requestId: res.locals.requestId,
+        }
+      );
+      return sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  }
 }

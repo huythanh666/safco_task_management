@@ -131,3 +131,11 @@ export const updateRecurrenceSchema = z.object({
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   }),
 });
+
+export const updateTaskTeamSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({
+    leadUserId: z.number().int().positive('Vui lòng chọn Trưởng nhóm công việc'),
+    collaboratorIds: z.array(z.number().int().positive()).default([]),
+  }),
+});

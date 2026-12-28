@@ -20,6 +20,7 @@ import {
 } from '../../utils/date';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { AuditService } from '../audit/audit.service';
+import { FileReviewService } from '../files/fileReview.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ZaloService } from '../zalo/zalo.service';
 import {
@@ -153,7 +154,10 @@ export class TasksService {
     if (!task) throw new NotFoundError('Không tìm thấy công việc.');
     assertCanViewTask(user, task);
 
-    const [recurrence] = await Promise.all([RecurringTaskService.getRule(taskId)]);
+    const [recurrence, fileReviewMap] = await Promise.all([
+      RecurringTaskService.getRule(taskId),
+      FileReviewService.getReviewMapForFileIds(task.files.map((f) => f.id)),
+    ]);
 
     const enrichedSubtasks = task.subtasks.map((s) => ({
       ...s,
@@ -162,9 +166,15 @@ export class TasksService {
       isAtRisk: computeIsAtRisk(s.startDate, s.currentDeadline, s.progressPercent, s.status),
     }));
 
+    const enrichedFiles = task.files.map((f) => ({
+      ...f,
+      review: fileReviewMap.get(f.id) ?? null,
+    }));
+
     return {
       ...enrichTask(task),
       recurrence,
+      files: enrichedFiles,
       subtasks: enrichedSubtasks,
     };
   }
@@ -366,20 +376,40 @@ export class TasksService {
 
     const createdTask = await this.getById(user, createdId);
     // Non-blocking Zalo Bot notification dispatch
+    const isGroupTask = collaboratorIds.length > 0;
+    const collabNames = createdTask.assignees
+      .filter((a) => a.assigneeRole === TaskAssigneeRole.COLLABORATOR)
+      .map((a) => a.user.fullName);
+
     const zaloRecipients = Array.from(
       new Set([resolvedMainAssigneeId, ...deptNotifyManagerIds])
     ).filter((id) => id !== user.id);
 
     for (const uid of zaloRecipients) {
+      const leadPrefix =
+        isGroupTask && uid === resolvedMainAssigneeId
+          ? `SAFCO - GIAO VIỆC NHÓM (BẠN LÀ TRƯỞNG NHÓM CÔNG VIỆC)\nThành viên phối hợp: ${collabNames.join(', ')}\nBạn chịu trách nhiệm duyệt file kết quả của thành viên trước khi nộp lên cấp trên.\n\n`
+          : '';
       await ZaloService.dispatchForUser({
         userId: uid,
-        text: ZaloService.formatTaskAssignedMessage({
-          taskCode: createdTask.taskCode,
-          title: createdTask.title,
-          assignerName: user.fullName,
-          priority: createdTask.priority,
-          deadline: input.deadline,
-        }),
+        text:
+          leadPrefix +
+          ZaloService.formatTaskAssignedMessage({
+            taskCode: createdTask.taskCode,
+            title: createdTask.title,
+            assignerName: user.fullName,
+            priority: createdTask.priority,
+            deadline: input.deadline,
+          }),
+      });
+    }
+
+    // Also notify each group collaborator via Zalo Bot
+    for (const collabId of collaboratorIds) {
+      if (collabId === user.id) continue;
+      await ZaloService.dispatchForUser({
+        userId: collabId,
+        text: `SAFCO - BẠN ĐƯỢC THÊM VÀO NHÓM THỰC HIỆN CÔNG VIỆC\n\nMã việc: ${createdTask.taskCode}\nNội dung: ${createdTask.title}\nNgười giao: ${user.fullName}\nTrưởng nhóm công việc: ${createdTask.mainAssignee.fullName}\nHạn hoàn thành: ${formatVnDateTime(input.deadline)}\n\nLưu ý: File kết quả bạn gửi lên sẽ được Trưởng nhóm ${createdTask.mainAssignee.fullName} phê duyệt trước khi gửi lên cấp trên.`,
       });
     }
 
@@ -638,6 +668,35 @@ export class TasksService {
       throw new ForbiddenError('Bạn không có quyền nộp kết quả công việc này.');
     }
 
+    // Group task enforcement: ONLY the designated Task Lead (mainAssigneeId) can submit to the boss!
+    const hasCollaborators = task.assignees.some((a) => a.userId !== task.mainAssigneeId);
+    const isTaskLeadOrDeptLead =
+      task.mainAssigneeId === user.id ||
+      (task.assignmentType === AssignmentType.DEPARTMENT &&
+        !!task.assignedDepartmentId &&
+        user.ledDepartmentIds.includes(task.assignedDepartmentId));
+
+    if (hasCollaborators && !isTaskLeadOrDeptLead) {
+      throw new ForbiddenError(
+        'Chỉ Trưởng nhóm công việc mới được nộp kết quả lên cấp trên. Thành viên phối hợp vui lòng tải tệp kết quả để Trưởng nhóm phê duyệt trước.'
+      );
+    }
+
+    // Ensure no member result files are still waiting for Lead approval before submitting to boss
+    const taskResultFiles = await prisma.taskFile.findMany({
+      where: { taskId, fileCategory: 'RESULT', deletedAt: null },
+      select: { id: true, fileName: true },
+    });
+    if (taskResultFiles.length > 0) {
+      const reviewMap = await FileReviewService.getReviewMapForFileIds(taskResultFiles.map((f) => f.id));
+      const pendingFiles = taskResultFiles.filter((f) => reviewMap.get(f.id)?.status === 'PENDING_LEAD_APPROVAL');
+      if (pendingFiles.length > 0) {
+        throw new BadRequestError(
+          `Còn ${pendingFiles.length} tệp kết quả của thành viên đang chờ Trưởng nhóm duyệt (${pendingFiles.map((f) => f.fileName).join(', ')}). Vui lòng phê duyệt hoặc yêu cầu gửi lại trước khi nộp kết quả lên cấp trên.`
+        );
+      }
+    }
+
     if (task.status === TaskStatus.COMPLETED || task.status === TaskStatus.CANCELLED) {
       throw new BadRequestError('Công việc đã đóng, không thể nộp kết quả.');
     }
@@ -890,6 +949,95 @@ export class TasksService {
     }
     const spawned = await this.spawnNextRecurringInstance(rule);
     return this.getById(user, spawned.taskId);
+  }
+
+  static async updateTeam(
+    user: AuthUser,
+    taskId: number,
+    input: { leadUserId: number; collaboratorIds: number[] }
+  ) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!isExecutive(user) && task.createdBy !== user.id) {
+      throw new ForbiddenError('Chỉ người giao việc hoặc Ban điều hành mới được điều chỉnh nhóm thực hiện và Trưởng nhóm.');
+    }
+
+    if (task.status === TaskStatus.COMPLETED || task.status === TaskStatus.CANCELLED) {
+      throw new BadRequestError('Không thể thay đổi nhóm thực hiện cho công việc đã hoàn thành hoặc đã hủy.');
+    }
+
+    const cleanCollaborators = Array.from(new Set(input.collaboratorIds)).filter((id) => id !== input.leadUserId);
+    const allMemberIds = [input.leadUserId, ...cleanCollaborators];
+    const memberUsers = await prisma.user.findMany({
+      where: { id: { in: allMemberIds }, deletedAt: null, status: 'ACTIVE' },
+      select: { id: true, fullName: true, hierarchyLevel: true },
+    });
+    if (memberUsers.length !== allMemberIds.length) {
+      throw new BadRequestError('Một hoặc nhiều nhân sự được chọn không tồn tại hoặc đã bị khóa.');
+    }
+
+    const leadUser = memberUsers.find((u) => u.id === input.leadUserId)!;
+    const oldMemberIds = new Set(task.assignees.map((a) => a.userId));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: { mainAssigneeId: input.leadUserId, version: { increment: 1 } },
+      });
+
+      await tx.taskAssignee.deleteMany({ where: { taskId } });
+      await tx.taskAssignee.createMany({
+        data: [
+          {
+            taskId,
+            userId: input.leadUserId,
+            assigneeRole: TaskAssigneeRole.MAIN,
+            assignedBy: user.id,
+          },
+          ...cleanCollaborators.map((uid) => ({
+            taskId,
+            userId: uid,
+            assigneeRole: TaskAssigneeRole.COLLABORATOR,
+            assignedBy: user.id,
+          })),
+        ],
+      });
+
+      const collabNames = memberUsers
+        .filter((u) => cleanCollaborators.includes(u.id))
+        .map((u) => u.fullName);
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.ASSIGNED,
+          fieldName: 'team',
+          newValue: { leadUserId: input.leadUserId, collaboratorIds: cleanCollaborators },
+          note: `Cập nhật nhóm thực hiện — Trưởng nhóm: ${leadUser.fullName}${collabNames.length ? `; Thành viên: ${collabNames.join(', ')}` : ''}`,
+        },
+      });
+
+      const newlyAdded = allMemberIds.filter((id) => !oldMemberIds.has(id) && id !== user.id);
+      if (newlyAdded.length > 0) {
+        await NotificationsService.createMany(
+          newlyAdded.map((uid) => ({
+            userId: uid,
+            taskId,
+            type: NotificationType.TASK_ASSIGNED,
+            title: uid === input.leadUserId ? `Chỉ định Trưởng nhóm: ${task.taskCode}` : `Thêm vào nhóm thực hiện: ${task.taskCode}`,
+            body:
+              uid === input.leadUserId
+                ? `${user.fullName} chỉ định bạn làm Trưởng nhóm công việc "${task.title}".`
+                : `${user.fullName} đã thêm bạn vào nhóm thực hiện công việc "${task.title}" (Trưởng nhóm: ${leadUser.fullName}).`,
+          })),
+          tx
+        );
+      }
+    });
+
+    return this.getById(user, taskId);
   }
 
   static async requestRevision(user: AuthUser, taskId: number, comment: string) {

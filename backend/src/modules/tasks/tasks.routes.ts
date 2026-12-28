@@ -15,6 +15,7 @@ import {
   updateRecurrenceSchema,
   updateTaskProgressSchema,
   updateTaskSchema,
+  updateTaskTeamSchema,
 } from './tasks.schema';
 
 const router = Router();
@@ -40,6 +41,7 @@ router.post('/:id/request-revision', authenticate, validate(requestRevisionSchem
 router.post('/:id/cancel', authenticate, validate(cancelTaskSchema), TasksController.cancel);
 router.patch('/:id/recurrence', authenticate, validate(updateRecurrenceSchema), TasksController.updateRecurrence);
 router.post('/:id/recurrence/trigger', authenticate, TasksController.triggerRecurrence);
+router.patch('/:id/team', authenticate, validate(updateTaskTeamSchema), TasksController.updateTeam);
 router.get('/:id/history', authenticate, TasksController.history);
 
 export default router;

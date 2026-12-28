@@ -131,6 +131,16 @@ export interface SubtaskItem {
   _count?: { files: number; comments?: number };
 }
 
+export interface FileReviewMetadata {
+  fileId: number;
+  taskId: number;
+  status: 'PENDING_LEAD_APPROVAL' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: number | null;
+  reviewerName?: string | null;
+  reviewedAt?: string | null;
+  reviewNote?: string | null;
+}
+
 export interface TaskFileItem {
   id: number;
   taskId: number;
@@ -142,6 +152,7 @@ export interface TaskFileItem {
   fileCategory: string;
   createdAt: string;
   uploader: UserMini;
+  review?: FileReviewMetadata | null;
 }
 
 export interface TaskApprovalItem {

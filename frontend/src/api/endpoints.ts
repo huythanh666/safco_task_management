@@ -143,6 +143,10 @@ export const tasksApi = {
     const res = await apiClient.post(`/tasks/${id}/recurrence/trigger`);
     return res.data.data as TaskItem;
   },
+  updateTeam: async (id: number, payload: { leadUserId: number; collaboratorIds: number[] }) => {
+    const res = await apiClient.patch(`/tasks/${id}/team`, payload);
+    return res.data.data as TaskItem;
+  },
   calendar: async (params?: { fromDate?: string; toDate?: string }) => {
     const res = await apiClient.get('/tasks/calendar', { params });
     return res.data.data as TaskItem[];
@@ -237,6 +241,10 @@ export const filesApi = {
   },
   remove: async (fileId: number) => {
     await apiClient.delete(`/files/${fileId}`);
+  },
+  review: async (fileId: number, payload: { decision: 'APPROVE' | 'REJECT'; note?: string }) => {
+    const res = await apiClient.post(`/files/${fileId}/review`, payload);
+    return res.data.data;
   },
 };
 

@@ -22,6 +22,7 @@ router.post(
   FilesController.upload
 );
 router.get('/files/:id/download', authenticate, FilesController.download);
+router.post('/files/:id/review', authenticate, FilesController.review);
 router.delete('/files/:id', authenticate, FilesController.remove);
 
 export default router;

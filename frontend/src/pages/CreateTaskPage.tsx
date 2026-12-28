@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, CalendarDays, Clock, Paperclip, Repeat, UserCheck } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CalendarDays, Clock, Paperclip, Repeat, UserCheck, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { departmentsApi, filesApi, tasksApi, usersApi } from '../api/endpoints';
 import { EmployeePicker } from '../components/ui/EmployeePicker';
 import { ErrorAlert, Modal } from '../components/ui/Feedback';
+import { TeamMembersPicker } from '../components/ui/TeamMembersPicker';
 import { useAuth } from '../context/AuthContext';
 import { BorrowConfirmDetails } from '../types';
 import {
@@ -25,7 +26,7 @@ const createTaskSchema = z
   .object({
     title: z.string().min(3, 'Tiêu đề tối thiểu 3 ký tự').max(255),
     description: z.string().optional(),
-    assignmentType: z.enum(['DIRECT', 'DEPARTMENT']),
+    assignmentType: z.enum(['DIRECT', 'GROUP', 'DEPARTMENT']),
     assignedDepartmentId: z.string().optional(),
     mainAssigneeId: z.string().optional(),
     priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']),
@@ -66,6 +67,9 @@ export function CreateTaskPage() {
   const qc = useQueryClient();
 
   const [initialFiles, setInitialFiles] = useState<File[]>([]);
+  const [groupMemberIds, setGroupMemberIds] = useState<number[]>([]);
+  const [groupLeadUserId, setGroupLeadUserId] = useState<number | null>(null);
+  const [groupError, setGroupError] = useState<string | null>(null);
   const [recurrenceType, setRecurrenceType] = useState<'ONE_TIME' | 'WEEKLY'>('ONE_TIME');
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>(() => {
     const vnDow = new Date(Date.now() + 7 * 3600 * 1000).getUTCDay();
@@ -132,12 +136,24 @@ export function CreateTaskPage() {
   const mutation = useMutation({
     mutationFn: async (args: { values: CreateTaskForm; confirmBorrow: boolean }) => {
       const { values, confirmBorrow } = args;
+      const isGroup = values.assignmentType === 'GROUP';
+      const backendAssignmentType = values.assignmentType === 'DEPARTMENT' ? 'DEPARTMENT' : 'DIRECT';
+      const resolvedMainId = isGroup
+        ? groupLeadUserId
+        : values.assignmentType === 'DIRECT'
+        ? Number(values.mainAssigneeId)
+        : null;
+      const resolvedCollaborators = isGroup
+        ? groupMemberIds.filter((id) => id !== groupLeadUserId)
+        : [];
+
       const created = await tasksApi.create({
         title: values.title,
         description: values.description || null,
-        assignmentType: values.assignmentType,
+        assignmentType: backendAssignmentType,
         assignedDepartmentId: values.assignmentType === 'DEPARTMENT' ? Number(values.assignedDepartmentId) : null,
-        mainAssigneeId: values.assignmentType === 'DIRECT' ? Number(values.mainAssigneeId) : null,
+        mainAssigneeId: resolvedMainId,
+        collaboratorIds: resolvedCollaborators,
         priority: values.priority,
         startDate: fromVnDateTimeInputToIso(values.startDate),
         deadline: fromVnDateTimeInputToIso(values.deadline),
@@ -176,6 +192,17 @@ export function CreateTaskPage() {
 
   const onSubmit = (values: CreateTaskForm) => {
     setErrMsg(null);
+    setGroupError(null);
+    if (values.assignmentType === 'GROUP') {
+      if (groupMemberIds.length < 2) {
+        setGroupError('Vui lòng chọn ít nhất 2 nhân sự để giao việc theo nhóm.');
+        return;
+      }
+      if (!groupLeadUserId || !groupMemberIds.includes(groupLeadUserId)) {
+        setGroupError('Vui lòng chỉ định 1 Trưởng nhóm công việc trong danh sách nhóm đã chọn.');
+        return;
+      }
+    }
     mutation.mutate({ values, confirmBorrow: false });
   };
 
@@ -199,9 +226,9 @@ export function CreateTaskPage() {
       <form onSubmit={handleSubmit(onSubmit)} className="card space-y-5 p-6">
         <div>
           <label className="label-field">Hình thức giao việc</label>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+              className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition ${
                 assignmentType === 'DIRECT'
                   ? 'border-navy-600 bg-navy-50/70 ring-1 ring-navy-600/20'
                   : 'border-slate-200 hover:border-navy-300'
@@ -209,12 +236,30 @@ export function CreateTaskPage() {
             >
               <input type="radio" value="DIRECT" {...register('assignmentType')} className="mt-1 accent-navy-700" />
               <div>
-                <div className="text-sm font-semibold text-slate-900">Giao trực tiếp cá nhân</div>
-                <div className="text-xs text-slate-500">Chọn phòng ban (tùy chọn) hoặc gõ tìm nhanh tên nhân sự</div>
+                <div className="text-sm font-semibold text-slate-900">Giao cá nhân</div>
+                <div className="text-xs text-slate-500">Chọn 1 nhân sự thực hiện và nộp trực tiếp</div>
               </div>
             </label>
             <label
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+              className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition ${
+                assignmentType === 'GROUP'
+                  ? 'border-leaf-600 bg-leaf-50/70 ring-1 ring-leaf-500/30'
+                  : 'border-slate-200 hover:border-navy-300'
+              }`}
+            >
+              <input type="radio" value="GROUP" {...register('assignmentType')} className="mt-1 accent-navy-700" />
+              <div>
+                <div className="flex items-center gap-1 text-sm font-semibold text-slate-900">
+                  <Users className="h-3.5 w-3.5 text-leaf-700" />
+                  Giao theo Nhóm
+                </div>
+                <div className="text-xs text-slate-500">
+                  Chọn nhiều người &amp; chỉ định 1 Trưởng nhóm duyệt kết quả trước khi nộp
+                </div>
+              </div>
+            </label>
+            <label
+              className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition ${
                 assignmentType === 'DEPARTMENT'
                   ? 'border-navy-600 bg-navy-50/70 ring-1 ring-navy-600/20'
                   : 'border-slate-200 hover:border-navy-300'
@@ -250,7 +295,7 @@ export function CreateTaskPage() {
           />
         </div>
 
-        {/* Assignment Target: 2-way Employee Picker OR Department Select */}
+        {/* Assignment Target: Direct Employee Picker, Group Team Picker, OR Department Select */}
         {assignmentType === 'DIRECT' ? (
           <div className="rounded-xl border border-navy-100 bg-navy-50/30 p-4">
             <EmployeePicker
@@ -260,6 +305,21 @@ export function CreateTaskPage() {
               onChange={(empId) => setValue('mainAssigneeId', empId, { shouldValidate: true })}
               ownDepartmentIds={isCompanyWide ? null : myDeptIds}
               error={errors.mainAssigneeId?.message}
+            />
+          </div>
+        ) : assignmentType === 'GROUP' ? (
+          <div className="rounded-xl border border-leaf-200 bg-leaf-50/30 p-4">
+            <TeamMembersPicker
+              employees={assignableEmployees}
+              departments={departments ?? []}
+              memberIds={groupMemberIds}
+              leadUserId={groupLeadUserId}
+              onChange={({ memberIds, leadUserId }) => {
+                setGroupMemberIds(memberIds);
+                setGroupLeadUserId(leadUserId);
+                setGroupError(null);
+              }}
+              error={groupError ?? undefined}
             />
           </div>
         ) : (
