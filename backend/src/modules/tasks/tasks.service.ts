@@ -250,11 +250,9 @@ export class TasksService {
     );
 
     const createdId = await prisma.$transaction(async (tx) => {
-      const taskCode = await TasksRepository.generateNextTaskCode(tx);
-
       const task = await tx.task.create({
         data: {
-          taskCode,
+          taskCode: TasksRepository.createTempTaskCode(),
           title: input.title,
           description: input.description ?? null,
           assignmentType: input.assignmentType,
@@ -269,6 +267,8 @@ export class TasksService {
           progressPercent: 0,
         },
       });
+
+      const taskCode = await TasksRepository.assignFinalTaskCode(tx, task.id);
 
       const assigneeRows = [
         {
@@ -970,10 +970,9 @@ export class TasksService {
     }
 
     const created = await prisma.$transaction(async (tx) => {
-      const taskCode = await TasksRepository.generateNextTaskCode(tx);
       const task = await tx.task.create({
         data: {
-          taskCode,
+          taskCode: TasksRepository.createTempTaskCode(),
           title: rule.snapshot.title,
           description: rule.snapshot.description,
           assignmentType: rule.snapshot.assignmentType,
@@ -988,6 +987,8 @@ export class TasksService {
           progressPercent: 0,
         },
       });
+
+      const taskCode = await TasksRepository.assignFinalTaskCode(tx, task.id);
 
       await tx.taskAssignee.create({
         data: {

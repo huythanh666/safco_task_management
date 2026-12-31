@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import crypto from 'crypto';
 import { prisma } from '../../config/prisma';
 
 const userMiniSelect = {
@@ -106,12 +107,34 @@ export class TasksRepository {
     });
   }
 
-  static async generateNextTaskCode(tx: Prisma.TransactionClient): Promise<string> {
-    const lastTask = await tx.task.findFirst({
-      orderBy: { id: 'desc' },
+  /**
+   * Generate a temporary guaranteed-unique placeholder code before INSERT so concurrent
+   * task creations never collide on the UNIQUE task_code constraint.
+   */
+  static createTempTaskCode(): string {
+    return `TMP-${crypto.randomBytes(8).toString('hex')}`;
+  }
+
+  /**
+   * Assign the final human-readable TASK-XXXXXX code atomically from the database's
+   * AUTO_INCREMENT primary key (zero race conditions under high concurrency).
+   */
+  static async assignFinalTaskCode(tx: Prisma.TransactionClient, taskId: number): Promise<string> {
+    const primaryCode = `TASK-${String(taskId).padStart(6, '0')}`;
+    const existing = await tx.task.findUnique({
+      where: { taskCode: primaryCode },
       select: { id: true },
     });
-    const nextNum = (lastTask?.id ?? 0) + 1;
-    return `TASK-${String(nextNum).padStart(6, '0')}`;
+
+    const finalCode =
+      existing && existing.id !== taskId
+        ? `${primaryCode}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`
+        : primaryCode;
+
+    await tx.task.update({
+      where: { id: taskId },
+      data: { taskCode: finalCode },
+    });
+    return finalCode;
   }
 }
