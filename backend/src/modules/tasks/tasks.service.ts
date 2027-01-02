@@ -640,7 +640,12 @@ export class TasksService {
         select: { id: true, fullName: true, employeeCode: true, hierarchyLevel: true },
       }),
       prisma.user.findMany({
-        where: { hierarchyLevel: 'SSS', status: 'ACTIVE', deletedAt: null },
+        where: {
+          hierarchyLevel: 'SSS',
+          status: 'ACTIVE',
+          deletedAt: null,
+          userRoles: { none: { role: { code: 'SUPER_ADMIN' } } },
+        },
         select: { id: true, fullName: true, employeeCode: true, jobTitle: true },
       }),
       prisma.user.findUnique({
