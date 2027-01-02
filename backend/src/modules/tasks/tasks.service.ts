@@ -50,6 +50,41 @@ function enrichTask<T extends { startDate: Date; currentDeadline: Date; status: 
   };
 }
 
+const DECLINE_WINDOW_DAYS = 30;
+const DECLINE_ESCALATION_THRESHOLD = 3;
+
+async function getRecentDeclineStats(userId: number) {
+  const since = new Date(Date.now() - DECLINE_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  const rows = await prisma.taskHistory.findMany({
+    where: {
+      actorId: userId,
+      fieldName: 'declineReason',
+      createdAt: { gte: since },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+    select: {
+      id: true,
+      taskId: true,
+      note: true,
+      createdAt: true,
+      task: { select: { taskCode: true, title: true } },
+    },
+  });
+  return {
+    count: rows.length,
+    windowDays: DECLINE_WINDOW_DAYS,
+    threshold: DECLINE_ESCALATION_THRESHOLD,
+    recentDeclines: rows.map((r) => ({
+      taskId: r.taskId,
+      taskCode: r.task.taskCode,
+      taskTitle: r.task.title,
+      note: r.note,
+      createdAt: r.createdAt.toISOString(),
+    })),
+  };
+}
+
 export class TasksService {
   static async list(
     user: AuthUser,
@@ -155,9 +190,11 @@ export class TasksService {
     if (!task) throw new NotFoundError('Không tìm thấy công việc.');
     assertCanViewTask(user, task);
 
-    const [recurrence, fileReviewMap] = await Promise.all([
+    const [recurrence, fileReviewMap, viewerDeclines, assigneeDeclines] = await Promise.all([
       RecurringTaskService.getRule(taskId),
       FileReviewService.getReviewMapForFileIds(task.files.map((f) => f.id)),
+      getRecentDeclineStats(user.id),
+      task.mainAssigneeId === user.id ? Promise.resolve(null) : getRecentDeclineStats(task.mainAssigneeId),
     ]);
 
     const enrichedSubtasks = task.subtasks.map((s) => ({
@@ -177,6 +214,13 @@ export class TasksService {
       recurrence,
       files: enrichedFiles,
       subtasks: enrichedSubtasks,
+      viewerDeclineStats: {
+        recentDeclineCount: viewerDeclines.count,
+        windowDays: viewerDeclines.windowDays,
+        threshold: viewerDeclines.threshold,
+        willEscalateOnNextDecline: viewerDeclines.count + 1 >= viewerDeclines.threshold,
+      },
+      assigneeDeclineCount30d: assigneeDeclines ? assigneeDeclines.count : viewerDeclines.count,
     };
   }
 
@@ -575,7 +619,7 @@ export class TasksService {
     return acceptedTask;
   }
 
-  static async decline(user: AuthUser, taskId: number, reason: string) {
+  static async decline(user: AuthUser, taskId: number, reason: string, confirmEscalation = false) {
     const task = await TasksRepository.findByIdBasic(taskId);
     if (!task) throw new NotFoundError('Không tìm thấy công việc.');
 
@@ -588,7 +632,57 @@ export class TasksService {
     }
 
     const trimmedReason = reason.trim();
-    const declineNote = `[TỪ CHỐI TIẾP NHẬN] ${trimmedReason}`;
+
+    const [declineStats, creatorUser, ceoUsers, actorWithDept] = await Promise.all([
+      getRecentDeclineStats(user.id),
+      prisma.user.findUnique({
+        where: { id: task.createdBy },
+        select: { id: true, fullName: true, employeeCode: true, hierarchyLevel: true },
+      }),
+      prisma.user.findMany({
+        where: { hierarchyLevel: 'SSS', status: 'ACTIVE', deletedAt: null },
+        select: { id: true, fullName: true, employeeCode: true, jobTitle: true },
+      }),
+      prisma.user.findUnique({
+        where: { id: user.id },
+        select: {
+          departmentMembers: {
+            orderBy: { isPrimary: 'desc' },
+            take: 1,
+            include: { department: { select: { name: true } } },
+          },
+        },
+      }),
+    ]);
+
+    const previousDeclineCount = declineStats.count;
+    const nextDeclineCount = previousDeclineCount + 1;
+    const isEscalated = nextDeclineCount >= DECLINE_ESCALATION_THRESHOLD;
+    const creatorName = creatorUser?.fullName ?? 'Cấp trên giao việc';
+    const actorDeptName = actorWithDept?.departmentMembers[0]?.department?.name ?? null;
+    const ceoRecipients = ceoUsers.filter((c) => c.id !== user.id);
+    const ceoNamesText = ceoRecipients.map((c) => c.fullName).join(', ') || 'Tổng Giám Đốc';
+
+    // 3rd+ decline: STOP first and return 409 warning modal before recording decline!
+    if (isEscalated && !confirmEscalation) {
+      throw new ConflictError(
+        `Cảnh báo: Bạn đã từ chối nhận việc ${previousDeclineCount} lần trong ${DECLINE_WINDOW_DAYS} ngày qua. Nếu vẫn tiếp tục từ chối lần thứ ${nextDeclineCount}, hệ thống sẽ gửi cảnh báo cho bạn, thông báo cho người giao việc (${creatorName}) và báo cáo trực tiếp lên Tổng Giám Đốc (${ceoNamesText}).`,
+        'DECLINE_ESCALATION_WARNING',
+        {
+          previousDeclineCount,
+          nextDeclineCount,
+          windowDays: DECLINE_WINDOW_DAYS,
+          threshold: DECLINE_ESCALATION_THRESHOLD,
+          creatorName,
+          ceoUsers: ceoRecipients,
+          recentDeclines: declineStats.recentDeclines.slice(0, 5),
+        }
+      );
+    }
+
+    const declineNote = isEscalated
+      ? `[TỪ CHỐI TIẾP NHẬN] [CẢNH BÁO LẦN ${nextDeclineCount} — ĐÃ BÁO CÁO TỔNG GIÁM ĐỐC] ${trimmedReason}`
+      : `[TỪ CHỐI TIẾP NHẬN] ${trimmedReason}`;
 
     await prisma.$transaction(async (tx) => {
       await tx.task.update({
@@ -604,7 +698,9 @@ export class TasksService {
         data: {
           taskId,
           authorId: user.id,
-          content: `[Từ chối tiếp nhận công việc] Lý do: ${trimmedReason}`,
+          content: isEscalated
+            ? `[Từ chối tiếp nhận công việc — Lần thứ ${nextDeclineCount}/${DECLINE_WINDOW_DAYS} ngày — Đã báo cáo Tổng Giám Đốc] Lý do: ${trimmedReason}`
+            : `[Từ chối tiếp nhận công việc] Lý do: ${trimmedReason}`,
         },
       });
 
@@ -615,22 +711,89 @@ export class TasksService {
           actionType: TaskHistoryAction.REVISION_REQUESTED,
           fieldName: 'declineReason',
           oldValue: task.status,
-          newValue: { status: 'DECLINED', declinedBy: user.fullName, reason: trimmedReason },
-          note: `${user.fullName} từ chối tiếp nhận công việc. Lý do: ${trimmedReason}`,
+          newValue: {
+            status: 'DECLINED',
+            declinedBy: user.fullName,
+            reason: trimmedReason,
+            declineCount30d: nextDeclineCount,
+            escalatedToCeo: isEscalated,
+          },
+          note: isEscalated
+            ? `[CẢNH BÁO LẦN ${nextDeclineCount} — ĐÃ BÁO CÁO TỔNG GIÁM ĐỐC] ${user.fullName} từ chối tiếp nhận công việc. Lý do: ${trimmedReason}`
+            : `${user.fullName} từ chối tiếp nhận công việc (Lần ${nextDeclineCount}/${DECLINE_WINDOW_DAYS} ngày). Lý do: ${trimmedReason}`,
         },
       });
 
-      if (task.createdBy !== user.id) {
-        await NotificationsService.create(
-          {
+      const inAppNotifs: Array<{
+        userId: number;
+        taskId: number;
+        type: NotificationType;
+        title: string;
+        body: string;
+      }> = [];
+
+      if (isEscalated) {
+        // 1. Cảnh báo gửi trực tiếp cho nhân sự từ chối việc
+        inAppNotifs.push({
+          userId: user.id,
+          taskId,
+          type: NotificationType.REVISION_REQUESTED,
+          title: `Cảnh báo từ chối nhận việc lần thứ ${nextDeclineCount}: ${task.taskCode}`,
+          body: `Bạn đã tiếp tục từ chối nhận công việc "${task.title}" lần thứ ${nextDeclineCount} trong ${DECLINE_WINDOW_DAYS} ngày qua bất chấp cảnh báo. Hệ thống đã chuyển báo cáo tới ${creatorName} và Tổng Giám Đốc (${ceoNamesText}).`,
+        });
+
+        const ceoIdSet = new Set(ceoRecipients.map((c) => c.id));
+
+        // 2. Cảnh báo gửi cho người giao việc (nếu không phải TGĐ — TGĐ sẽ nhận bản báo cáo riêng đầy đủ hơn)
+        if (task.createdBy !== user.id && !ceoIdSet.has(task.createdBy)) {
+          inAppNotifs.push({
             userId: task.createdBy,
             taskId,
             type: NotificationType.REVISION_REQUESTED,
-            title: `Từ chối tiếp nhận: ${task.taskCode}`,
+            title: `Cảnh báo từ chối lần ${nextDeclineCount}: ${task.taskCode}`,
+            body: `${user.fullName} (${user.employeeCode}) vẫn tiếp tục từ chối công việc "${task.title}" lần thứ ${nextDeclineCount} trong ${DECLINE_WINDOW_DAYS} ngày bất chấp cảnh báo. Lý do: ${trimmedReason}. Báo cáo đã được gửi thẳng lên Tổng Giám Đốc.`,
+          });
+        }
+
+        // 3. Báo cáo gửi thẳng lên tài khoản Tổng Giám Đốc (SSS)
+        for (const ceo of ceoRecipients) {
+          inAppNotifs.push({
+            userId: ceo.id,
+            taskId,
+            type: NotificationType.REVISION_REQUESTED,
+            title: `[Báo cáo Tổng Giám Đốc] ${user.fullName} từ chối nhận việc lần thứ ${nextDeclineCount}`,
+            body: `Nhân sự ${user.fullName} (${user.employeeCode}${actorDeptName ? ` — ${actorDeptName}` : ''}) đã từ chối công việc ${task.taskCode} ("${task.title}", người giao: ${creatorName}) lần thứ ${nextDeclineCount} trong ${DECLINE_WINDOW_DAYS} ngày qua dù đã nhận cảnh báo. Lý do: ${trimmedReason}`,
+          });
+        }
+      } else {
+        // Lần 1 & Lần 2: báo người giao việc
+        if (task.createdBy !== user.id) {
+          inAppNotifs.push({
+            userId: task.createdBy,
+            taskId,
+            type: NotificationType.REVISION_REQUESTED,
+            title:
+              nextDeclineCount === 2
+                ? `Từ chối tiếp nhận (Lần 2/${DECLINE_WINDOW_DAYS} ngày): ${task.taskCode}`
+                : `Từ chối tiếp nhận: ${task.taskCode}`,
             body: `${user.fullName} không chấp nhận công việc "${task.title}". Lý do: ${trimmedReason}`,
-          },
-          tx
-        );
+          });
+        }
+
+        // Lần 2: nhắc nhở sớm cho nhân viên trước khi chạm ngưỡng lần 3
+        if (nextDeclineCount === DECLINE_ESCALATION_THRESHOLD - 1) {
+          inAppNotifs.push({
+            userId: user.id,
+            taskId,
+            type: NotificationType.REVISION_REQUESTED,
+            title: `Nhắc nhở: Bạn đã từ chối nhận việc lần thứ ${nextDeclineCount}`,
+            body: `Bạn đã từ chối nhận việc ${nextDeclineCount} lần trong ${DECLINE_WINDOW_DAYS} ngày qua (${task.taskCode}). Lưu ý: Nếu tiếp tục từ chối từ lần thứ ${DECLINE_ESCALATION_THRESHOLD} trở đi, hệ thống sẽ cảnh báo và báo cáo trực tiếp lên Tổng Giám Đốc.`,
+          });
+        }
+      }
+
+      if (inAppNotifs.length > 0) {
+        await NotificationsService.createMany(inAppNotifs, tx);
       }
     });
 
@@ -640,11 +803,58 @@ export class TasksService {
       onlyTypes: [ReminderType.UNACCEPTED_2H],
     });
 
-    if (task.createdBy !== user.id) {
-      await ZaloService.dispatchForUser({
-        userId: task.createdBy,
-        text: `SAFCO - TỪ CHỐI TIẾP NHẬN CÔNG VIỆC\n\n${user.fullName} không chấp nhận công việc ${task.taskCode}: "${task.title}".\nLý do: ${trimmedReason}\n\nVui lòng đăng nhập hệ thống để trao đổi hoặc điều phối lại.`,
+    if (isEscalated) {
+      await AuditService.log({
+        actorId: user.id,
+        action: 'TASK_DECLINE_ESCALATED_TO_CEO',
+        resourceType: 'Task',
+        resourceId: taskId,
+        metadata: {
+          taskCode: task.taskCode,
+          creatorId: task.createdBy,
+          declineCount30d: nextDeclineCount,
+          reason: trimmedReason,
+          notifiedCeoIds: ceoRecipients.map((c) => c.id),
+        },
       });
+
+      // Zalo 1: Cảnh báo gửi chính nhân sự từ chối
+      await ZaloService.dispatchForUser({
+        userId: user.id,
+        text: `SAFCO - CẢNH BÁO TỪ CHỐI NHẬN VIỆC (LẦN THỨ ${nextDeclineCount})\n\nBạn đã tiếp tục từ chối công việc ${task.taskCode}: "${task.title}" lần thứ ${nextDeclineCount} trong ${DECLINE_WINDOW_DAYS} ngày qua bất chấp cảnh báo hệ thống.\nLý do: ${trimmedReason}\n\nSự việc đã được hệ thống chuyển báo cáo trực tiếp tới người giao việc (${creatorName}) và Tổng Giám Đốc (${ceoNamesText}) xem xét.`,
+      });
+
+      const ceoIdSet = new Set(ceoRecipients.map((c) => c.id));
+
+      // Zalo 2: Thông báo cho người giao việc
+      if (task.createdBy !== user.id && !ceoIdSet.has(task.createdBy)) {
+        await ZaloService.dispatchForUser({
+          userId: task.createdBy,
+          text: `SAFCO - CẢNH BÁO NHÂN VIÊN TỪ CHỐI VIỆC LẦN THỨ ${nextDeclineCount}\n\nNhân sự ${user.fullName} (${user.employeeCode}) đã tiếp tục từ chối công việc ${task.taskCode}: "${task.title}" dù đã nhận cảnh báo lần 3 của hệ thống.\nLý do: ${trimmedReason}\n\nBáo cáo đã được hệ thống đồng thời gửi thẳng lên Tổng Giám Đốc xem xét.`,
+        });
+      }
+
+      // Zalo 3: Báo cáo trực tiếp lên Tổng Giám Đốc (SSS)
+      for (const ceo of ceoRecipients) {
+        await ZaloService.dispatchForUser({
+          userId: ceo.id,
+          text: `SAFCO - BÁO CÁO TỔNG GIÁM ĐỐC: TỪ CHỐI NHẬN VIỆC NHIỀU LẦN\n\nNhân sự: ${user.fullName} (${user.employeeCode}${actorDeptName ? ` — ${actorDeptName}` : ''})\nSố lần từ chối (${DECLINE_WINDOW_DAYS} ngày): ${nextDeclineCount} lần\nCông việc: ${task.taskCode} — "${task.title}"\nNgười giao việc: ${creatorName}\nLý do từ chối: ${trimmedReason}\n\nNhân sự đã nhận cảnh báo lần 3 nhưng vẫn tiếp tục từ chối. Kính báo Tổng Giám Đốc xem xét và chỉ đạo trên hệ thống SAFCO Giao Việc.`,
+        });
+      }
+    } else {
+      if (task.createdBy !== user.id) {
+        await ZaloService.dispatchForUser({
+          userId: task.createdBy,
+          text: `SAFCO - TỪ CHỐI TIẾP NHẬN CÔNG VIỆC${nextDeclineCount === 2 ? ` (LẦN 2/${DECLINE_WINDOW_DAYS} NGÀY)` : ''}\n\n${user.fullName} không chấp nhận công việc ${task.taskCode}: "${task.title}".\nLý do: ${trimmedReason}\n\nVui lòng đăng nhập hệ thống để trao đổi hoặc điều phối lại.`,
+        });
+      }
+
+      if (nextDeclineCount === DECLINE_ESCALATION_THRESHOLD - 1) {
+        await ZaloService.dispatchForUser({
+          userId: user.id,
+          text: `SAFCO - NHẮC NHỞ TỪ CHỐI NHẬN VIỆC (LẦN ${nextDeclineCount}/3)\n\nBạn đã từ chối nhận việc ${nextDeclineCount} lần trong ${DECLINE_WINDOW_DAYS} ngày qua (mới nhất: ${task.taskCode}).\nLưu ý: Từ lần thứ ${DECLINE_ESCALATION_THRESHOLD} trở đi, hệ thống sẽ cảnh báo và báo cáo trực tiếp lên Tổng Giám Đốc.`,
+        });
+      }
     }
 
     const declinedTask = await this.getById(user, taskId);
@@ -652,18 +862,95 @@ export class TasksService {
     await RealtimeHub.emitTaskEvent({
       taskId,
       event: 'task:declined',
+      extraUserIds: isEscalated ? [...ceoRecipients.map((c) => c.id), task.createdBy, user.id] : [task.createdBy],
       payload: {
         taskCode: declinedTask.taskCode,
         taskTitle: declinedTask.title,
         status: declinedTask.status,
-        action: 'DECLINED',
+        action: isEscalated ? 'DECLINED_ESCALATED_CEO' : 'DECLINED',
+        declineCount30d: nextDeclineCount,
+        escalatedToCeo: isEscalated,
         actorId: user.id,
         actorName: user.fullName,
-        summary: `${user.fullName} đã từ chối tiếp nhận ${declinedTask.taskCode}: ${trimmedReason.slice(0, 80)}`,
+        summary: isEscalated
+          ? `[BÁO CÁO TGĐ] ${user.fullName} từ chối nhận việc lần thứ ${nextDeclineCount} (${declinedTask.taskCode}): ${trimmedReason.slice(0, 80)}`
+          : `${user.fullName} đã từ chối tiếp nhận ${declinedTask.taskCode}: ${trimmedReason.slice(0, 80)}`,
       },
     });
 
     return declinedTask;
+  }
+
+  static async redispatch(user: AuthUser, taskId: number, note?: string) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+
+    if (!isExecutive(user) && task.createdBy !== user.id) {
+      throw new ForbiddenError('Chỉ người giao việc hoặc Ban điều hành mới được yêu cầu nhân sự tiếp nhận lại.');
+    }
+
+    if (task.status !== TaskStatus.REVISION_REQUIRED) {
+      throw new BadRequestError('Chỉ có thể giao lại công việc đang ở trạng thái Từ chối tiếp nhận / Yêu cầu chỉnh sửa.');
+    }
+
+    const cleanNote = note?.trim() || 'Cấp trên yêu cầu tiếp nhận lại công việc';
+
+    await prisma.$transaction(async (tx) => {
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          status: TaskStatus.PENDING_ACCEPTANCE,
+          submissionNote: null,
+          version: { increment: 1 },
+        },
+      });
+
+      await tx.taskHistory.create({
+        data: {
+          taskId,
+          actorId: user.id,
+          actionType: TaskHistoryAction.ASSIGNED,
+          fieldName: 'status',
+          oldValue: task.status,
+          newValue: TaskStatus.PENDING_ACCEPTANCE,
+          note: `${user.fullName} giao lại công việc yêu cầu tiếp nhận: ${cleanNote}`,
+        },
+      });
+
+      await NotificationsService.create(
+        {
+          userId: task.mainAssigneeId,
+          taskId,
+          type: NotificationType.TASK_ASSIGNED,
+          title: `Yêu cầu tiếp nhận lại: ${task.taskCode}`,
+          body: `${user.fullName} yêu cầu bạn tiếp nhận lại công việc "${task.title}": ${cleanNote}`,
+        },
+        tx
+      );
+    });
+
+    await ZaloService.dispatchForUser({
+      userId: task.mainAssigneeId,
+      text: `SAFCO - YÊU CẦU TIẾP NHẬN LẠI CÔNG VIỆC\n\n${user.fullName} yêu cầu bạn tiếp nhận lại công việc ${task.taskCode}: "${task.title}".\nGhi chú: ${cleanNote}\n\nVui lòng đăng nhập hệ thống để phản hồi.`,
+    });
+
+    const redispatched = await this.getById(user, taskId);
+
+    await RealtimeHub.emitTaskEvent({
+      taskId,
+      event: 'task:assigned',
+      payload: {
+        taskCode: redispatched.taskCode,
+        taskTitle: redispatched.title,
+        status: redispatched.status,
+        action: 'REDISPATCHED',
+        actorId: user.id,
+        actorName: user.fullName,
+        summary: `${user.fullName} đã giao lại công việc ${redispatched.taskCode} yêu cầu tiếp nhận`,
+      },
+    });
+
+    return redispatched;
   }
 
   static async updateProgress(

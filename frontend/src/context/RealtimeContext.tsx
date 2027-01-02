@@ -28,6 +28,8 @@ interface RealtimePayload {
   summary?: string;
   status?: string;
   action?: string;
+  declineCount30d?: number;
+  escalatedToCeo?: boolean;
   comment?: TaskCommentItem;
   commentId?: number;
   emittedAt?: string;
@@ -281,7 +283,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         if (data.actorId !== user.id) {
           pushToast({
             kind: 'declined',
-            title: `Từ chối tiếp nhận • ${data.taskCode ?? ''}`,
+            title: data.escalatedToCeo
+              ? `BÁO CÁO TỔNG GIÁM ĐỐC • Từ chối lần ${data.declineCount30d ?? 3}`
+              : `Từ chối tiếp nhận • ${data.taskCode ?? ''}`,
             body: data.summary ?? `${data.actorName ?? 'Nhân viên'} đã từ chối nhận việc`,
             taskId: tid,
           });

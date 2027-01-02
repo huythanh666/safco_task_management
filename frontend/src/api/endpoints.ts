@@ -111,8 +111,12 @@ export const tasksApi = {
     const res = await apiClient.post(`/tasks/${id}/accept`);
     return res.data.data as TaskItem;
   },
-  decline: async (id: number, reason: string) => {
-    const res = await apiClient.post(`/tasks/${id}/decline`, { reason });
+  decline: async (id: number, reason: string, confirmEscalation = false) => {
+    const res = await apiClient.post(`/tasks/${id}/decline`, { reason, confirmEscalation });
+    return res.data.data as TaskItem;
+  },
+  redispatch: async (id: number, note?: string) => {
+    const res = await apiClient.post(`/tasks/${id}/redispatch`, note ? { note } : {});
     return res.data.data as TaskItem;
   },
   updateProgress: async (id: number, payload: { progressPercent: number; status?: 'IN_PROGRESS' | 'WAITING'; note?: string; version?: number }) => {

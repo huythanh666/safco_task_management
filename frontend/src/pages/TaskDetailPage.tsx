@@ -30,7 +30,7 @@ import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui
 import { TeamMembersPicker } from '../components/ui/TeamMembersPicker';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../context/RealtimeContext';
-import { BorrowConfirmDetails, SubtaskItem, TaskPriority } from '../types';
+import { BorrowConfirmDetails, DeclineEscalationWarningDetails, SubtaskItem, TaskPriority } from '../types';
 import {
   APPROVAL_STATUS_LABELS,
   extractApiError,
@@ -68,6 +68,8 @@ export function TaskDetailPage() {
 
   const [showDeclineModal, setShowDeclineModal] = useState(false);
   const [declineReason, setDeclineReason] = useState('');
+  const [declineEscalationPrompt, setDeclineEscalationPrompt] =
+    useState<DeclineEscalationWarningDetails | null>(null);
 
   const [showExtModal, setShowExtModal] = useState(false);
   const [extDeadline, setExtDeadline] = useState('');
@@ -155,10 +157,30 @@ export function TaskDetailPage() {
   });
 
   const declineMut = useMutation({
-    mutationFn: () => tasksApi.decline(taskId, declineReason),
+    mutationFn: (confirmEscalation: boolean) => tasksApi.decline(taskId, declineReason, confirmEscalation),
     onSuccess: () => {
+      setDeclineEscalationPrompt(null);
       setShowDeclineModal(false);
       setDeclineReason('');
+      setActionError(null);
+      refreshAll();
+    },
+    onError: (e) => {
+      const info = extractApiErrorInfo<DeclineEscalationWarningDetails>(e);
+      if (info.code === 'DECLINE_ESCALATION_WARNING' && info.details) {
+        setActionError(null);
+        setShowDeclineModal(false);
+        setDeclineEscalationPrompt(info.details);
+        return;
+      }
+      setActionError(extractApiError(e));
+    },
+  });
+
+  const redispatchMut = useMutation({
+    mutationFn: () => tasksApi.redispatch(taskId, 'Cấp trên yêu cầu tiếp nhận lại công việc'),
+    onSuccess: () => {
+      setActionError(null);
       refreshAll();
     },
     onError: (e) => setActionError(extractApiError(e)),
@@ -492,12 +514,31 @@ export function TaskDetailPage() {
               {task.description || 'Chưa có mô tả chi tiết.'}
             </p>
             {declinedReasonText ? (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm">
-                <div className="flex items-center gap-2 font-bold text-rose-800">
-                  <XCircle className="h-4 w-4 shrink-0" />
-                  Nhân viên đã từ chối tiếp nhận công việc này
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 font-bold text-rose-800">
+                    <XCircle className="h-4 w-4 shrink-0" />
+                    <span>Nhân viên đã từ chối tiếp nhận công việc này</span>
+                    {task.submissionNote?.includes('ĐÃ BÁO CÁO TỔNG GIÁM ĐỐC') && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-700 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                        <AlertTriangle className="h-3 w-3" />
+                        ĐÃ BÁO CÁO TỔNG GIÁM ĐỐC
+                      </span>
+                    )}
+                  </div>
+                  {(isExec || task.createdBy === user?.id) && isActive && (
+                    <button
+                      type="button"
+                      onClick={() => redispatchMut.mutate()}
+                      disabled={redispatchMut.isPending}
+                      className="btn-primary px-3 py-1 text-xs"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {redispatchMut.isPending ? 'Đang gửi...' : 'Yêu cầu tiếp nhận lại'}
+                    </button>
+                  )}
                 </div>
-                <p className="mt-1.5 whitespace-pre-wrap text-rose-900">
+                <p className="whitespace-pre-wrap text-rose-900">
                   <span className="font-semibold">Lý do từ chối:</span> {declinedReasonText}
                 </p>
               </div>
@@ -696,6 +737,19 @@ export function TaskDetailPage() {
               <span className={`font-semibold ${task.isOverdue ? 'text-rose-600' : 'text-navy-900'}`}>
                 {formatVnDateTime(task.currentDeadline)}
               </span>
+              {(isExec || task.createdBy === user?.id) && (task.assigneeDeclineCount30d ?? 0) > 0 && (
+                <>
+                  <span className="text-slate-500">Số lần từ chối (30 ngày):</span>
+                  <span
+                    className={`font-bold ${
+                      (task.assigneeDeclineCount30d ?? 0) >= 3 ? 'text-rose-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {task.assigneeDeclineCount30d} lần
+                    {(task.assigneeDeclineCount30d ?? 0) >= 3 ? ' (Đã báo TGĐ)' : ''}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -1199,9 +1253,35 @@ export function TaskDetailPage() {
         onClose={() => setShowDeclineModal(false)}
       >
         <div className="space-y-4">
-          <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-            Vui lòng ghi rõ lý do không thể nhận công việc <strong>{task.taskCode}</strong>. Hệ thống sẽ gửi thông báo ngay cho người giao việc ({task.creator.fullName}) để trao đổi hoặc điều phối lại.
-          </div>
+          {task.viewerDeclineStats && task.viewerDeclineStats.willEscalateOnNextDecline ? (
+            <div className="flex items-start gap-2.5 rounded-xl border-2 border-rose-400 bg-rose-50 p-3.5 text-xs text-rose-900">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+              <div className="space-y-1">
+                <div className="font-bold text-rose-800">
+                  CẢNH BÁO NGHIÊM TRỌNG — LẦN TỪ CHỐI THỨ {task.viewerDeclineStats.recentDeclineCount + 1} TRONG{' '}
+                  {task.viewerDeclineStats.windowDays} NGÀY!
+                </div>
+                <p>
+                  Bạn đã từ chối nhận việc <strong>{task.viewerDeclineStats.recentDeclineCount} lần</strong> trong{' '}
+                  {task.viewerDeclineStats.windowDays} ngày qua. Nếu vẫn tiếp tục từ chối công việc này, hệ thống sẽ{' '}
+                  <strong>gửi cảnh báo vi phạm cho bạn</strong>, thông báo cho người giao việc ({task.creator.fullName})
+                  và <strong>báo cáo trực tiếp lên tài khoản Tổng Giám Đốc</strong> xem xét.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+              Vui lòng ghi rõ lý do không thể nhận công việc <strong>{task.taskCode}</strong>. Hệ thống sẽ gửi thông báo
+              ngay cho người giao việc ({task.creator.fullName}) để trao đổi hoặc điều phối lại.
+              {task.viewerDeclineStats && task.viewerDeclineStats.recentDeclineCount > 0 && (
+                <div className="mt-1.5 font-semibold text-amber-800">
+                  Lưu ý: Bạn đã từ chối nhận việc {task.viewerDeclineStats.recentDeclineCount}/
+                  {task.viewerDeclineStats.threshold} lần trong {task.viewerDeclineStats.windowDays} ngày qua (từ lần
+                  thứ {task.viewerDeclineStats.threshold} sẽ báo cáo thẳng lên Tổng Giám Đốc).
+                </div>
+              )}
+            </div>
+          )}
           <div>
             <label className="label-field">Lý do không chấp nhận công việc *</label>
             <textarea
@@ -1218,14 +1298,90 @@ export function TaskDetailPage() {
             </button>
             <button
               type="button"
-              onClick={() => declineMut.mutate()}
+              onClick={() => declineMut.mutate(false)}
               disabled={declineMut.isPending || declineReason.trim().length < 5}
               className="btn-danger"
             >
-              {declineMut.isPending ? 'Đang gửi...' : 'Xác nhận từ chối'}
+              {declineMut.isPending ? 'Đang kiểm tra...' : 'Xác nhận từ chối'}
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal CẢNH BÁO CUỐI CÙNG khi từ chối lần thứ 3 trở lên (chuyển báo cáo Tổng Giám Đốc) */}
+      <Modal
+        open={!!declineEscalationPrompt}
+        title="CẢNH BÁO — XÁC NHẬN TỪ CHỐI NHẬN VIỆC LẦN THỨ 3+"
+        onClose={() => setDeclineEscalationPrompt(null)}
+        maxWidth="max-w-xl"
+      >
+        {declineEscalationPrompt && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border-2 border-rose-500 bg-rose-50 p-4 text-sm text-rose-950">
+              <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-rose-600" />
+              <div className="space-y-2">
+                <div className="font-bold text-rose-800">
+                  Bạn đang thực hiện từ chối nhận việc LẦN THỨ {declineEscalationPrompt.nextDeclineCount} trong{' '}
+                  {declineEscalationPrompt.windowDays} ngày qua!
+                </div>
+                <p className="text-xs leading-relaxed text-rose-900">
+                  Hệ thống ghi nhận bạn đã từ chối nhận việc{' '}
+                  <strong>{declineEscalationPrompt.previousDeclineCount} lần</strong> trước đó. Nếu bạn vẫn cố tình xác
+                  nhận từ chối công việc <strong>{task.taskCode}</strong>, hệ thống sẽ ngay lập tức:
+                </p>
+                <ul className="list-disc space-y-1 pl-4 text-xs font-medium text-rose-900">
+                  <li>Gửi cảnh báo vi phạm từ chối nhiều lần về tài khoản &amp; Zalo của bạn.</li>
+                  <li>
+                    Gửi thông báo cảnh báo tới người giao việc: <strong>{declineEscalationPrompt.creatorName}</strong>.
+                  </li>
+                  <li>
+                    <strong>
+                      Gửi báo cáo trực tiếp lên tài khoản &amp; Zalo của Tổng Giám Đốc (
+                      {declineEscalationPrompt.ceoUsers.map((c) => c.fullName).join(', ') || 'Ban điều hành'})
+                    </strong>{' '}
+                    để xem xét và chỉ đạo.
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            {declineEscalationPrompt.recentDeclines.length > 0 && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                <div className="mb-1.5 font-semibold text-slate-700">
+                  Các lần từ chối gần đây của bạn ({declineEscalationPrompt.windowDays} ngày):
+                </div>
+                <ul className="space-y-1 text-slate-600">
+                  {declineEscalationPrompt.recentDeclines.map((d, idx) => (
+                    <li key={`${d.taskId}-${idx}`} className="truncate">
+                      • <span className="font-mono font-semibold">{d.taskCode}</span> — {d.taskTitle} (
+                      {formatVnDateTime(d.createdAt)})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeclineEscalationPrompt(null)}
+                className="btn-primary"
+              >
+                <CheckCircle className="h-4 w-4" />
+                Hủy — Quay lại tiếp nhận việc
+              </button>
+              <button
+                type="button"
+                disabled={declineMut.isPending}
+                onClick={() => declineMut.mutate(true)}
+                className="btn-danger"
+              >
+                <XCircle className="h-4 w-4" />
+                {declineMut.isPending ? 'Đang gửi báo cáo...' : 'Vẫn từ chối (Báo cáo Tổng Giám Đốc)'}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal

@@ -120,7 +120,18 @@ export const declineTaskSchema = z.object({
   params: z.object({ id: z.coerce.number().int().positive() }),
   body: z.object({
     reason: z.string().min(5, 'Vui lòng nhập lý do từ chối tối thiểu 5 ký tự.').max(2000),
+    confirmEscalation: z.boolean().optional().default(false),
   }),
+});
+
+export const redispatchTaskSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z
+    .object({
+      note: z.string().max(1000).optional(),
+    })
+    .optional()
+    .default({}),
 });
 
 export const updateRecurrenceSchema = z.object({

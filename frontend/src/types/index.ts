@@ -85,6 +85,34 @@ export interface BorrowConfirmDetails {
   }>;
 }
 
+export interface ViewerDeclineStats {
+  recentDeclineCount: number;
+  windowDays: number;
+  threshold: number;
+  willEscalateOnNextDecline: boolean;
+}
+
+export interface DeclineEscalationWarningDetails {
+  previousDeclineCount: number;
+  nextDeclineCount: number;
+  windowDays: number;
+  threshold: number;
+  creatorName: string;
+  ceoUsers: Array<{
+    id: number;
+    fullName: string;
+    employeeCode: string;
+    jobTitle: string | null;
+  }>;
+  recentDeclines: Array<{
+    taskId: number;
+    taskCode: string;
+    taskTitle: string;
+    note: string | null;
+    createdAt: string;
+  }>;
+}
+
 export interface DepartmentItem {
   id: number;
   code: string;
@@ -241,6 +269,8 @@ export interface TaskItem {
   deadlineState: string;
   isAtRisk: boolean;
   recurrence?: TaskRecurrenceRule | null;
+  viewerDeclineStats?: ViewerDeclineStats;
+  assigneeDeclineCount30d?: number;
   creator: UserMini;
   mainAssignee: UserMini;
   assignedDepartment: DepartmentMini | null;

@@ -73,7 +73,21 @@ export class TasksController {
 
   static async decline(req: Request, res: Response, next: NextFunction) {
     try {
-      const task = await TasksService.decline(req.user!, Number(req.params.id), req.body.reason);
+      const task = await TasksService.decline(
+        req.user!,
+        Number(req.params.id),
+        req.body.reason,
+        Boolean(req.body.confirmEscalation)
+      );
+      return sendSuccess(res, task);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async redispatch(req: Request, res: Response, next: NextFunction) {
+    try {
+      const task = await TasksService.redispatch(req.user!, Number(req.params.id), req.body?.note);
       return sendSuccess(res, task);
     } catch (err) {
       next(err);
