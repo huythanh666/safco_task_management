@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  ArrowLeftRight,
   CheckCircle2,
   Clock,
   FileCheck2,
@@ -20,7 +21,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { reportsApi, tasksApi } from '../api/endpoints';
+import { handoversApi, reportsApi, tasksApi } from '../api/endpoints';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
 import { EmptyState, ErrorAlert, LoadingState } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
@@ -41,11 +42,18 @@ export function DashboardPage() {
     refetchInterval: 10000,
   });
 
+  const canCreate = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
+  const { data: workload } = useQuery({
+    queryKey: ['workload', 'overview'],
+    queryFn: () => handoversApi.workloadOverview(),
+    enabled: canCreate,
+    refetchInterval: 20000,
+  });
+
   if (isLoading) return <LoadingState label="Đang tổng hợp số liệu điều hành..." />;
   if (error || !dashboard) return <ErrorAlert message={extractApiError(error)} />;
 
   const { kpis, departmentPerformance, leadSummary, roleView } = dashboard;
-  const canCreate = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
 
   const kpiCards = [
     { label: 'Tổng công việc', value: kpis.totalTasks, icon: FolderKanban, color: 'text-navy-900 bg-navy-50' },
@@ -87,6 +95,25 @@ export function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Overload Alert Banner for Managers */}
+      {canCreate && workload && workload.alerts.length > 0 && (
+        <div className="flex flex-col justify-between gap-3 rounded-xl border-2 border-rose-300 bg-rose-50 px-4 py-3.5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div className="text-xs text-rose-950 space-y-0.5">
+              <div className="text-sm font-bold text-rose-800">
+                Cảnh báo quá tải: {workload.alerts.length} nhân sự đang có &gt;{workload.threshold} công việc chưa hoàn thành!
+              </div>
+              <p>{workload.alerts[0].message}</p>
+            </div>
+          </div>
+          <Link to="/workload" className="btn-danger shrink-0 px-3.5 py-2 text-xs">
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+            Điều phối lại ngay
+          </Link>
+        </div>
+      )}
 
       {/* KPI Grid */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

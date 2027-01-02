@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router-dom';
 import { z } from 'zod';
-import { departmentsApi, filesApi, tasksApi, usersApi } from '../api/endpoints';
+import { departmentsApi, filesApi, handoversApi, tasksApi, usersApi } from '../api/endpoints';
 import { EmployeePicker } from '../components/ui/EmployeePicker';
 import { ErrorAlert, Modal } from '../components/ui/Feedback';
 import { TeamMembersPicker } from '../components/ui/TeamMembersPicker';
@@ -86,6 +86,11 @@ export function CreateTaskPage() {
   const { data: usersData } = useQuery({
     queryKey: ['users', 'all-select'],
     queryFn: () => usersApi.list({ page: 1, limit: 100 }),
+  });
+
+  const { data: workloadData } = useQuery({
+    queryKey: ['workload', 'overview'],
+    queryFn: () => handoversApi.workloadOverview(),
   });
 
   const defaultStart = toLocalDateTimeInputValue(new Date());
@@ -297,7 +302,7 @@ export function CreateTaskPage() {
 
         {/* Assignment Target: Direct Employee Picker, Group Team Picker, OR Department Select */}
         {assignmentType === 'DIRECT' ? (
-          <div className="rounded-xl border border-navy-100 bg-navy-50/30 p-4">
+          <div className="space-y-3 rounded-xl border border-navy-100 bg-navy-50/30 p-4">
             <EmployeePicker
               employees={assignableEmployees}
               departments={departments ?? []}
@@ -306,6 +311,42 @@ export function CreateTaskPage() {
               ownDepartmentIds={isCompanyWide ? null : myDeptIds}
               error={errors.mainAssigneeId?.message}
             />
+            {(() => {
+              const selectedEmpId = Number(mainAssigneeId);
+              const empLoad = workloadData?.employees.find((e) => e.userId === selectedEmpId);
+              if (!empLoad || empLoad.totalIncomplete < (workloadData?.threshold ?? 10)) return null;
+              const lighterPeers = (workloadData?.employees ?? [])
+                .filter((e) => e.userId !== empLoad.userId && e.totalIncomplete <= 3)
+                .slice(0, 3);
+              return (
+                <div className="flex items-start gap-2.5 rounded-xl border-2 border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <div className="space-y-1.5">
+                    <div className="font-bold text-rose-800">
+                      Cảnh báo quá tải nhân sự: {empLoad.fullName} đang có {empLoad.totalIncomplete} công việc chưa hoàn thành!
+                    </div>
+                    <p>
+                      Nếu giao thêm công việc này, nhân sự sẽ vượt ngưỡng {workloadData?.threshold ?? 10} việc. Quản lý
+                      nên cân nhắc điều phối sang nhân sự đang ít việc hơn:
+                    </p>
+                    {lighterPeers.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {lighterPeers.map((peer) => (
+                          <button
+                            key={peer.userId}
+                            type="button"
+                            onClick={() => setValue('mainAssigneeId', String(peer.userId), { shouldValidate: true })}
+                            className="rounded-full border border-sky-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-50"
+                          >
+                            Chuyển sang {peer.fullName} ({peer.totalIncomplete} việc)
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         ) : assignmentType === 'GROUP' ? (
           <div className="rounded-xl border border-leaf-200 bg-leaf-50/30 p-4">

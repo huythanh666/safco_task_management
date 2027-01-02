@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   AlarmClock,
+  ArrowLeftRight,
   BarChart3,
   Bell,
   Building2,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { notificationsApi } from '../../api/endpoints';
+import { handoversApi, notificationsApi } from '../../api/endpoints';
 import { useAuth } from '../../context/AuthContext';
 import { useRealtime } from '../../context/RealtimeContext';
 import { RoleCode } from '../../types';
@@ -43,6 +44,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/kanban', label: 'Bảng Kanban', icon: Kanban },
   { to: '/calendar', label: 'Lịch công việc', icon: Calendar },
   { to: '/notifications', label: 'Thông báo', icon: Bell },
+  { to: '/workload', label: 'Điều phối & Chuyển giao', icon: ArrowLeftRight, roles: ['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD'] },
   { to: '/reports', label: 'Báo cáo & Hiệu suất', icon: BarChart3 },
   { to: '/departments', label: 'Phòng ban', icon: Building2 },
   { to: '/employees', label: 'Nhân sự', icon: Users },
@@ -74,6 +76,13 @@ export function AppLayout() {
 
   const unreadCount = notifSummary?.unreadCount ?? 0;
   const canCreateTask = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
+  const { data: workloadBadge } = useQuery({
+    queryKey: ['workload', 'sidebar-badge'],
+    queryFn: () => handoversApi.workloadOverview(),
+    refetchInterval: 30000,
+    enabled: !!user && canCreateTask,
+  });
+  const overloadedCount = workloadBadge?.summary.overloadedCount ?? 0;
   const visibleNav = NAV_ITEMS.filter((item) => !item.roles || hasAnyRole(item.roles));
 
   const handleLogout = async () => {
@@ -140,6 +149,14 @@ export function AppLayout() {
               {item.to === '/notifications' && unreadCount > 0 && (
                 <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white">
                   {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+              {item.to === '/workload' && overloadedCount > 0 && (
+                <span
+                  className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-bold text-white"
+                  title={`${overloadedCount} nhân sự đang quá tải (>10 việc)`}
+                >
+                  {overloadedCount}
                 </span>
               )}
             </NavLink>

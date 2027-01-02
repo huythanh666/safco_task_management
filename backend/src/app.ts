@@ -18,6 +18,7 @@ import commentsRoutes from './modules/comments/comments.routes';
 import deadlinesRoutes from './modules/deadlines/deadlines.routes';
 import departmentsRoutes from './modules/departments/departments.routes';
 import filesRoutes from './modules/files/files.routes';
+import handoverRoutes from './modules/handovers/handover.routes';
 import notificationsRoutes from './modules/notifications/notifications.routes';
 import realtimeRoutes from './modules/realtime/realtime.routes';
 import reportsRoutes from './modules/reports/reports.routes';
@@ -112,6 +113,7 @@ export function createApp() {
   v1.use('/', rolesRoutes);
   v1.use('/tasks', tasksRoutes);
   v1.use('/', subtasksRoutes);
+  v1.use('/', handoverRoutes);
   v1.use('/', filesRoutes);
   v1.use('/', commentsRoutes);
   v1.use('/', approvalsRoutes);

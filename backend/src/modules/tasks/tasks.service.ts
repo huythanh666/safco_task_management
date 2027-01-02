@@ -21,6 +21,7 @@ import {
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { AuditService } from '../audit/audit.service';
 import { FileReviewService } from '../files/fileReview.service';
+import { WorkloadService } from '../handovers/workload.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeHub } from '../realtime/realtime.service';
 import { ZaloService } from '../zalo/zalo.service';
@@ -480,6 +481,14 @@ export class TasksService {
         actorName: user.fullName,
         summary: `${user.fullName} vừa giao công việc mới ${createdTask.taskCode}: "${createdTask.title}"`,
       },
+    });
+
+    // Proactive employee overload check (>10 incomplete tasks)
+    await WorkloadService.checkAndNotifyOverloadOnAssign({
+      assigneeId: resolvedMainAssigneeId,
+      assignerId: user.id,
+      taskId: createdTask.id,
+      workCode: createdTask.taskCode,
     });
 
     return createdTask;

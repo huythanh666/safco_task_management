@@ -5,6 +5,9 @@ import {
   DeadlinesDashboard,
   DepartmentItem,
   EmployeeItem,
+  HandoverPendingWorkResponse,
+  HandoverReasonType,
+  HandoverRecord,
   HolidayItem,
   NotificationItem,
   NotificationLogItem,
@@ -18,6 +21,7 @@ import {
   TaskItem,
   TaskReminderItem,
   TaskStatus,
+  WorkloadOverviewResponse,
   ZaloConfigInfo,
   ZaloEmployeeLinkRow,
 } from '../types';
@@ -466,5 +470,42 @@ export const zaloApi = {
   listLogs: async (params?: { page?: number; limit?: number; channel?: string; status?: string }) => {
     const res = await apiClient.get('/zalo/logs', { params });
     return { items: res.data.data as NotificationLogItem[], pagination: res.data.pagination as PaginationMeta };
+  },
+};
+
+export const handoversApi = {
+  workloadOverview: async (departmentId?: number) => {
+    const res = await apiClient.get('/workload/overview', {
+      params: departmentId ? { departmentId } : undefined,
+    });
+    return res.data.data as WorkloadOverviewResponse;
+  },
+  getPendingWork: async (userId: number) => {
+    const res = await apiClient.get(`/handovers/pending/${userId}`);
+    return res.data.data as HandoverPendingWorkResponse;
+  },
+  create: async (payload: {
+    fromUserId: number;
+    toUserId: number;
+    reasonType: HandoverReasonType;
+    reasonNote: string;
+    taskIds?: number[];
+    subtaskIds?: number[];
+    transferAll?: boolean;
+  }) => {
+    const res = await apiClient.post('/handovers', payload);
+    return res.data.data as {
+      record: HandoverRecord;
+      overloadWarning?: { isOverloaded: boolean; totalIncomplete: number; message?: string };
+    };
+  },
+  listHistory: async (params?: {
+    fromUserId?: number;
+    toUserId?: number;
+    reasonType?: string;
+    search?: string;
+  }) => {
+    const res = await apiClient.get('/handovers/history', { params });
+    return res.data.data as HandoverRecord[];
   },
 };

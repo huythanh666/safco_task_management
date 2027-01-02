@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   CalendarClock,
   CheckCircle,
   Crown,
@@ -22,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { approvalsApi, commentsApi, deadlinesApi, departmentsApi, subtasksApi, tasksApi, usersApi } from '../api/endpoints';
+import { approvalsApi, commentsApi, deadlinesApi, departmentsApi, handoversApi, subtasksApi, tasksApi, usersApi } from '../api/endpoints';
 import { FileAttachmentsPanel } from '../components/tasks/FileAttachmentsPanel';
 import { OverdueBadge, PriorityBadge, ProgressBar, StatusBadge } from '../components/ui/Badges';
 import { EmployeePicker } from '../components/ui/EmployeePicker';
@@ -30,7 +31,7 @@ import { ConfirmDialog, ErrorAlert, LoadingState, Modal } from '../components/ui
 import { TeamMembersPicker } from '../components/ui/TeamMembersPicker';
 import { useAuth } from '../context/AuthContext';
 import { useRealtime } from '../context/RealtimeContext';
-import { BorrowConfirmDetails, DeclineEscalationWarningDetails, SubtaskItem, TaskPriority } from '../types';
+import { BorrowConfirmDetails, DeclineEscalationWarningDetails, HandoverReasonType, SubtaskItem, TaskPriority } from '../types';
 import {
   APPROVAL_STATUS_LABELS,
   extractApiError,
@@ -86,6 +87,11 @@ export function TaskDetailPage() {
   const [showTeamModal, setShowTeamModal] = useState(false);
   const [editTeamMemberIds, setEditTeamMemberIds] = useState<number[]>([]);
   const [editTeamLeadId, setEditTeamLeadId] = useState<number | null>(null);
+
+  const [showHandoverModal, setShowHandoverModal] = useState(false);
+  const [handoverToUserId, setHandoverToUserId] = useState('');
+  const [handoverReasonType, setHandoverReasonType] = useState<HandoverReasonType>('LEAVE');
+  const [handoverReasonNote, setHandoverReasonNote] = useState('');
 
   const [commentText, setCommentText] = useState('');
 
@@ -322,6 +328,31 @@ export function TaskDetailPage() {
     onError: (e) => setActionError(extractApiError(e)),
   });
 
+  const singleHandoverMut = useMutation({
+    mutationFn: () => {
+      if (!task) throw new Error('Thiếu thông tin công việc');
+      return handoversApi.create({
+        fromUserId: task.mainAssigneeId,
+        toUserId: Number(handoverToUserId),
+        reasonType: handoverReasonType,
+        reasonNote: handoverReasonNote.trim(),
+        taskIds: [task.id],
+        subtaskIds: [],
+        transferAll: false,
+      });
+    },
+    onSuccess: () => {
+      setShowHandoverModal(false);
+      setHandoverToUserId('');
+      setHandoverReasonNote('');
+      setActionError(null);
+      qc.invalidateQueries({ queryKey: ['workload'] });
+      qc.invalidateQueries({ queryKey: ['handovers'] });
+      refreshAll();
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
   const subtaskActionMut = useMutation({
     mutationFn: async (args: { type: 'accept' | 'submit' | 'approve' | 'revise'; subtask: SubtaskItem }) => {
       if (args.type === 'accept') return subtasksApi.accept(args.subtask.id);
@@ -454,6 +485,20 @@ export function TaskDetailPage() {
                 Yêu cầu sửa
               </button>
             </>
+          )}
+          {(isExec || task.createdBy === user?.id || isLedDept) && isActive && (
+            <button
+              type="button"
+              onClick={() => {
+                setHandoverToUserId('');
+                setHandoverReasonNote('');
+                setShowHandoverModal(true);
+              }}
+              className="btn-secondary border-navy-200 text-navy-800 hover:bg-navy-50"
+            >
+              <ArrowLeftRight className="h-4 w-4" />
+              Chuyển giao
+            </button>
           )}
           {(isExec || task.createdBy === user?.id) && isActive && (
             <>
@@ -1413,6 +1458,76 @@ export function TaskDetailPage() {
             >
               <Users className="h-4 w-4" />
               {updateTeamMut.isPending ? 'Đang lưu...' : 'Lưu nhóm thực hiện'}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal Chuyển giao nhanh 1 công việc */}
+      <Modal
+        open={showHandoverModal}
+        title={`Chuyển giao công việc ${task.taskCode}`}
+        onClose={() => setShowHandoverModal(false)}
+        maxWidth="max-w-xl"
+      >
+        <div className="space-y-4">
+          <div className="rounded-lg border border-navy-200 bg-navy-50/50 p-3 text-xs text-navy-900">
+            Chuyển người phụ trách chính từ <strong>{task.mainAssignee.fullName}</strong> sang nhân sự khác (lưu lịch
+            sử chuyển giao và tự động chuyển lịch nhắc hạn).
+          </div>
+          <div>
+            <label className="label-field">Nhân sự tiếp nhận bàn giao *</label>
+            <select
+              value={handoverToUserId}
+              onChange={(e) => setHandoverToUserId(e.target.value)}
+              className="input-field"
+            >
+              <option value="">-- Chọn nhân sự tiếp nhận --</option>
+              {eligibleSubordinates
+                .filter((emp) => emp.id !== task.mainAssigneeId)
+                .map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.fullName} ({emp.employeeCode}) — {emp.departments[0]?.name ?? '—'}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="label-field">Lý do chuyển giao *</label>
+            <select
+              value={handoverReasonType}
+              onChange={(e) => setHandoverReasonType(e.target.value as HandoverReasonType)}
+              className="input-field"
+            >
+              <option value="LEAVE">Nghỉ phép</option>
+              <option value="RESIGNED">Nghỉ việc / Bàn giao</option>
+              <option value="ABSENT">Vắng mặt / Công tác</option>
+              <option value="OVERLOAD_REBALANCE">Điều phối giảm tải (Quá tải)</option>
+              <option value="OTHER">Lý do khác</option>
+            </select>
+          </div>
+          <div>
+            <label className="label-field">Ghi chú bàn giao *</label>
+            <textarea
+              rows={3}
+              value={handoverReasonNote}
+              onChange={(e) => setHandoverReasonNote(e.target.value)}
+              placeholder="Ví dụ: Nhân sự nghỉ phép 3 ngày, chuyển giao xử lý tiếp để kịp hạn..."
+              className="input-field"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowHandoverModal(false)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => singleHandoverMut.mutate()}
+              disabled={singleHandoverMut.isPending || !handoverToUserId || handoverReasonNote.trim().length < 3}
+              className="btn-primary"
+            >
+              <ArrowLeftRight className="h-4 w-4" />
+              {singleHandoverMut.isPending ? 'Đang chuyển giao...' : 'Xác nhận chuyển giao'}
             </button>
           </div>
         </div>

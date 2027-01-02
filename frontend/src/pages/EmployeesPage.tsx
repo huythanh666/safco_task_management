@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { departmentsApi, usersApi } from '../api/endpoints';
 import { HierarchyBadge, RoleBadge } from '../components/ui/Badges';
 import { ConfirmDialog, EmptyState, ErrorAlert, LoadingState, Modal } from '../components/ui/Feedback';
@@ -11,6 +12,7 @@ import { extractApiError, formatVnDateTime } from '../utils/format';
 export function EmployeesPage() {
   const { hasAnyRole } = useAuth();
   const isAdmin = hasAnyRole(['SUPER_ADMIN']);
+  const canHandover = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
   const qc = useQueryClient();
 
   const [search, setSearch] = useState('');
@@ -154,7 +156,7 @@ export function EmployeesPage() {
                   <th className="px-4 py-3">Cấp bậc</th>
                   <th className="px-4 py-3">Quyền hệ thống</th>
                   <th className="px-4 py-3">Đăng nhập gần nhất</th>
-                  {isAdmin && <th className="px-4 py-3 text-right">Thao tác</th>}
+                  {(isAdmin || canHandover) && <th className="px-4 py-3 text-right">Thao tác</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -185,15 +187,29 @@ export function EmployeesPage() {
                     <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
                       {formatVnDateTime(emp.lastLoginAt)}
                     </td>
-                    {isAdmin && (
+                    {(isAdmin || canHandover) && (
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => setDeleteTarget(emp)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                          title="Vô hiệu hóa tài khoản"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          {canHandover && emp.hierarchyLevel !== 'SSS' && (
+                            <Link
+                              to={`/workload?tab=handover&from=${emp.id}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-navy-200 bg-navy-50/60 px-2.5 py-1 text-xs font-medium text-navy-800 transition hover:bg-navy-100"
+                              title="Chuyển giao các công việc chưa hoàn thành của nhân sự này"
+                            >
+                              <ArrowLeftRight className="h-3.5 w-3.5" />
+                              Chuyển giao
+                            </Link>
+                          )}
+                          {isAdmin && (
+                            <button
+                              onClick={() => setDeleteTarget(emp)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="Vô hiệu hóa tài khoản"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>

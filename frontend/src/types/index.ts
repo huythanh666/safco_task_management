@@ -491,3 +491,120 @@ export interface AuditLogItem {
   createdAt: string;
   actor: UserMini | null;
 }
+
+export type WorkloadStatus = 'OVERLOADED' | 'HIGH' | 'NORMAL' | 'LIGHT';
+
+export interface EmployeeWorkloadItem {
+  userId: number;
+  employeeCode: string;
+  fullName: string;
+  jobTitle: string | null;
+  hierarchyLevel: HierarchyLevel;
+  departmentId: number | null;
+  departmentName: string;
+  incompleteParentTasks: number;
+  incompleteSubtasks: number;
+  collaboratorTasks: number;
+  totalIncomplete: number;
+  overdueCount: number;
+  status: WorkloadStatus;
+}
+
+export interface OverloadAlertItem {
+  employee: EmployeeWorkloadItem;
+  excessTasks: number;
+  suggestedRebalanceCount: number;
+  suggestedReceivers: Array<{
+    userId: number;
+    employeeCode: string;
+    fullName: string;
+    departmentName: string;
+    totalIncomplete: number;
+    sameDepartment: boolean;
+  }>;
+  message: string;
+}
+
+export interface WorkloadOverviewResponse {
+  threshold: number;
+  lightThreshold: number;
+  summary: {
+    totalEmployees: number;
+    overloadedCount: number;
+    highLoadCount: number;
+    normalLoadCount: number;
+    lightLoadCount: number;
+    avgWorkload: number;
+    maxWorkload: number;
+    minWorkload: number;
+  };
+  alerts: OverloadAlertItem[];
+  employees: EmployeeWorkloadItem[];
+}
+
+export type HandoverReasonType =
+  | 'LEAVE'
+  | 'RESIGNED'
+  | 'ABSENT'
+  | 'OVERLOAD_REBALANCE'
+  | 'OTHER';
+
+export interface HandoverPendingWorkResponse {
+  user: {
+    id: number;
+    employeeCode: string;
+    fullName: string;
+    jobTitle: string | null;
+    departmentName: string;
+  };
+  tasks: Array<{
+    id: number;
+    taskCode: string;
+    title: string;
+    status: TaskStatus;
+    priority: TaskPriority;
+    progressPercent: number;
+    currentDeadline: string;
+    role: 'MAIN' | 'COLLABORATOR';
+    assignedDepartment: { id: number; name: string } | null;
+  }>;
+  subtasks: Array<{
+    id: number;
+    subtaskCode: string;
+    title: string;
+    parentTaskId: number;
+    status: TaskStatus;
+    priority: TaskPriority;
+    progressPercent: number;
+    currentDeadline: string;
+    parentTask: { taskCode: string; title: string };
+  }>;
+  totalIncomplete: number;
+}
+
+export interface HandoverRecord {
+  id: string;
+  handoverCode: string;
+  fromUser: { id: number; employeeCode: string; fullName: string; departmentName: string };
+  toUser: { id: number; employeeCode: string; fullName: string; departmentName: string };
+  performedBy: { id: number; employeeCode: string; fullName: string };
+  reasonType: HandoverReasonType;
+  reasonLabel: string;
+  reasonNote: string;
+  transferredTasks: Array<{
+    id: number;
+    taskCode: string;
+    title: string;
+    status: TaskStatus;
+    role: 'MAIN' | 'COLLABORATOR';
+  }>;
+  transferredSubtasks: Array<{
+    id: number;
+    subtaskCode: string;
+    title: string;
+    parentTaskId: number;
+    status: TaskStatus;
+  }>;
+  totalTransferred: number;
+  createdAt: string;
+}

@@ -23,6 +23,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SubtasksPage } from './pages/SubtasksPage';
 import { TaskDetailPage } from './pages/TaskDetailPage';
 import { TaskListPage } from './pages/TaskListPage';
+import { WorkloadHandoverPage } from './pages/WorkloadHandoverPage';
 import { ZaloSettingsPage } from './pages/ZaloSettingsPage';
 import { RoleCode } from './types';
 
@@ -79,6 +80,14 @@ export default function App() {
                 }
               />
               <Route path="/subtasks" element={<SubtasksPage />} />
+              <Route
+                path="/workload"
+                element={
+                  <ProtectedRoute roles={['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']}>
+                    <WorkloadHandoverPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route path="/departments" element={<DepartmentsPage />} />
               <Route path="/employees" element={<EmployeesPage />} />
               <Route path="/calendar" element={<CalendarPage />} />

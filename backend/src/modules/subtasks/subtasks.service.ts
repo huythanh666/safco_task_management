@@ -10,6 +10,7 @@ import {
 } from '../../utils/date';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WorkloadService } from '../handovers/workload.service';
 import { RealtimeHub } from '../realtime/realtime.service';
 import { ZaloService } from '../zalo/zalo.service';
 import { notifyManagersOfBorrowedEmployee, resolveAssignmentAndBorrow } from '../tasks/borrow.helper';
@@ -241,6 +242,13 @@ export class SubtasksService {
         actorName: user.fullName,
         summary: `${user.fullName} vừa giao công việc con ${createdSub.subtaskCode}: "${createdSub.title}"`,
       },
+    });
+
+    await WorkloadService.checkAndNotifyOverloadOnAssign({
+      assigneeId: input.assignedTo,
+      assignerId: user.id,
+      taskId: parent.id,
+      workCode: createdSub.subtaskCode,
     });
 
     return createdSub;
