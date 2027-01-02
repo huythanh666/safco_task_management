@@ -5,14 +5,17 @@ import { requireRoles } from '../../middlewares/rbac';
 import { validate } from '../../middlewares/validate';
 import { TasksController } from './tasks.controller';
 import {
+  addChecklistItemSchema,
   cancelTaskSchema,
   createTaskSchema,
   declineTaskSchema,
+  kanbanMoveSchema,
   listTasksSchema,
   redispatchTaskSchema,
   requestRevisionSchema,
   reviewTaskSchema,
   submitTaskSchema,
+  updateChecklistItemSchema,
   updateRecurrenceSchema,
   updateTaskProgressSchema,
   updateTaskSchema,
@@ -44,6 +47,15 @@ router.post('/:id/cancel', authenticate, validate(cancelTaskSchema), TasksContro
 router.patch('/:id/recurrence', authenticate, validate(updateRecurrenceSchema), TasksController.updateRecurrence);
 router.post('/:id/recurrence/trigger', authenticate, TasksController.triggerRecurrence);
 router.patch('/:id/team', authenticate, validate(updateTaskTeamSchema), TasksController.updateTeam);
+router.patch('/:id/kanban-move', authenticate, validate(kanbanMoveSchema), TasksController.kanbanMove);
+router.post('/:id/checklist', authenticate, validate(addChecklistItemSchema), TasksController.addChecklistItem);
+router.patch(
+  '/:id/checklist/:itemId',
+  authenticate,
+  validate(updateChecklistItemSchema),
+  TasksController.updateChecklistItem
+);
+router.delete('/:id/checklist/:itemId', authenticate, TasksController.deleteChecklistItem);
 router.get('/:id/history', authenticate, TasksController.history);
 
 export default router;

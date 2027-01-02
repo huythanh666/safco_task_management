@@ -83,4 +83,30 @@ export class AuthController {
       next(err);
     }
   }
+
+  static async forgotPasswordRequest(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await AuthService.requestPasswordResetOtp(req.body.email, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        requestId: res.locals.requestId,
+      });
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async forgotPasswordVerify(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await AuthService.verifyPasswordResetOtp(req.body.email, req.body.otp, req.body.newPassword, {
+        ipAddress: req.ip,
+        userAgent: req.get('user-agent'),
+        requestId: res.locals.requestId,
+      });
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
 }

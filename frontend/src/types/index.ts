@@ -43,6 +43,7 @@ export interface AuthUserProfile {
   hierarchyLevel: HierarchyLevel;
   email: string;
   phone: string | null;
+  mustChangePassword?: boolean;
   avatarUrl: string | null;
   status: UserStatus;
   roles: RoleCode[];
@@ -242,6 +243,18 @@ export interface TaskRecurrenceRule {
   templateTaskId?: number | null;
 }
 
+export interface TaskChecklistItem {
+  id: string;
+  title: string;
+  isDone: boolean;
+  createdBy: number;
+  createdByName: string;
+  createdAt: string;
+  completedBy?: number | null;
+  completedByName?: string | null;
+  completedAt?: string | null;
+}
+
 export interface TaskItem {
   id: number;
   taskCode: string;
@@ -278,6 +291,7 @@ export interface TaskItem {
   _count?: { subtasks: number; files: number; comments: number };
   subtasks?: SubtaskItem[];
   files?: TaskFileItem[];
+  checklist?: TaskChecklistItem[];
   approvals?: TaskApprovalItem[];
   history?: TaskHistoryItem[];
 }
@@ -347,6 +361,7 @@ export interface PerformanceReport {
     totalExtensions: number;
     approvedExtensions: number;
     externalDependencyWaitingCount: number;
+    totalDeclines?: number;
   };
   byEmployee: Array<{
     userId: number;
@@ -357,6 +372,7 @@ export interface PerformanceReport {
     onTime: number;
     overdue: number;
     extensions: number;
+    declines?: number;
   }>;
   byDepartment: Array<{
     departmentId: number;
@@ -367,7 +383,29 @@ export interface PerformanceReport {
     onTime: number;
     overdue: number;
     extensions: number;
+    declines?: number;
   }>;
+}
+
+export interface MorningDigestPreviewResponse {
+  state: {
+    enabled: boolean;
+    sendHourVn: number;
+    lastSentDateVn: string | null;
+    lastSentAt: string | null;
+    lastSentCount: number;
+  };
+  isoDate: string;
+  displayDate: string;
+  ceoSummaryPreview: string;
+  stats: {
+    totalActiveTasks: number;
+    dueTodayCount: number;
+    overdueCount: number;
+    awaitingApprovalCount: number;
+    overloadedEmployeesCount: number;
+    linkedRecipientCount: number;
+  };
 }
 
 export interface DeadlinesDashboard {

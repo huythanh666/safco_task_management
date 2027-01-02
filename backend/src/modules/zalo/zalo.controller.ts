@@ -1,6 +1,7 @@
 import { DeliveryStatus, NotificationChannel } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
-import { sendPaginated, sendSuccess } from '../../utils/response';
+import { MorningDigestService } from '../../jobs/morningDigest.job';
+import { sendSuccess, sendPaginated } from '../../utils/response';
 import { ZaloService } from './zalo.service';
 
 export class ZaloController {
@@ -127,6 +128,44 @@ export class ZaloController {
     try {
       const secretHeader = req.header('x-bot-api-secret-token');
       const result = await ZaloService.handleWebhook(req.body ?? {}, secretHeader);
+      return sendSuccess(res, result);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async previewMorningDigest(_req: Request, res: Response, next: NextFunction) {
+    try {
+      const [state, preview] = await Promise.all([
+        MorningDigestService.getState(),
+        MorningDigestService.buildDigestPayloads(new Date()),
+      ]);
+      return sendSuccess(res, { state, ...preview });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateMorningDigestConfig(req: Request, res: Response, next: NextFunction) {
+    try {
+      const current = await MorningDigestService.getState();
+      const nextState = {
+        ...current,
+        ...(typeof req.body?.enabled === 'boolean' ? { enabled: req.body.enabled } : {}),
+        ...(typeof req.body?.sendHourVn === 'number' && req.body.sendHourVn >= 0 && req.body.sendHourVn <= 23
+          ? { sendHourVn: Math.floor(req.body.sendHourVn) }
+          : {}),
+      };
+      await MorningDigestService.saveState(nextState, req.user!.id);
+      return sendSuccess(res, nextState);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async triggerMorningDigest(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result = await MorningDigestService.dispatchDailyDigest({ force: true, actorId: req.user!.id });
       return sendSuccess(res, result);
     } catch (err) {
       next(err);

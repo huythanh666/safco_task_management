@@ -58,3 +58,14 @@ export const assignRolesSchema = z.object({
     roles: z.array(z.nativeEnum(RoleCode)).min(1),
   }),
 });
+
+export const resetUserPasswordSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z
+    .object({
+      newPassword: z.string().min(8, 'Mật khẩu mới tối thiểu 8 ký tự').max(128).optional(),
+      notifyZalo: z.boolean().optional().default(true),
+    })
+    .optional()
+    .default({}),
+});

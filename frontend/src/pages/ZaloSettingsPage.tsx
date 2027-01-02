@@ -74,6 +74,32 @@ export function ZaloSettingsPage() {
     queryFn: () => zaloApi.listLogs({ page: logPage, limit: 20, status: logStatus || undefined }),
   });
 
+  const { data: digestPreview } = useQuery({
+    queryKey: ['zalo', 'morning-digest-preview'],
+    queryFn: zaloApi.previewMorningDigest,
+  });
+
+  const toggleDigestMut = useMutation({
+    mutationFn: (enabled: boolean) => zaloApi.updateMorningDigestConfig({ enabled }),
+    onSuccess: () => {
+      setOkMsg('Đã cập nhật cấu hình Báo cáo tổng hợp buổi sáng 08:00.');
+      qc.invalidateQueries({ queryKey: ['zalo', 'morning-digest-preview'] });
+    },
+    onError: (e) => setErrMsg(extractApiError(e)),
+  });
+
+  const triggerDigestMut = useMutation({
+    mutationFn: zaloApi.triggerMorningDigest,
+    onSuccess: (res) => {
+      setErrMsg(null);
+      setOkMsg(
+        `Đã gửi Báo cáo tổng hợp buổi sáng (${res.dateVn}) tới ${res.sentCount ?? 0}/${res.totalRecipients ?? 0} tài khoản đã liên kết Zalo.`
+      );
+      qc.invalidateQueries({ queryKey: ['zalo'] });
+    },
+    onError: (e) => setErrMsg(extractApiError(e)),
+  });
+
   useEffect(() => {
     if (config) {
       setBotName(config.botName);
@@ -371,6 +397,59 @@ export function ZaloSettingsPage() {
                 </button>
               </>
             )}
+
+            {/* Morning Digest 08:00 Control Panel */}
+            <div className="border-t border-slate-200 pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-sm font-semibold text-navy-900">
+                    Báo cáo tổng hợp buổi sáng tự động (08:00 hằng ngày)
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    Gửi tóm tắt việc sắp hạn/quá hạn tới từng nhân sự &amp; bảng điều hành tới Tổng Giám Đốc
+                  </div>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={digestPreview?.state.enabled ?? true}
+                    onChange={(e) => toggleDigestMut.mutate(e.target.checked)}
+                    disabled={toggleDigestMut.isPending}
+                    className="h-4 w-4 accent-navy-700"
+                  />
+                  {digestPreview?.state.enabled ?? true ? 'Đang bật (08:00 VN)' : 'Đang tắt'}
+                </label>
+              </div>
+              {digestPreview && (
+                <div className="rounded-xl border border-leaf-200 bg-leaf-50/40 p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                    <span>
+                      Người nhận đã liên kết Zalo: <strong>{digestPreview.stats.linkedRecipientCount}</strong> • Quá hạn:{' '}
+                      <strong className="text-rose-600">{digestPreview.stats.overdueCount}</strong> • Quá tải (&gt;10):{' '}
+                      <strong className="text-amber-700">{digestPreview.stats.overloadedEmployeesCount}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => triggerDigestMut.mutate()}
+                      disabled={triggerDigestMut.isPending}
+                      className="btn-primary px-3 py-1 text-xs"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      {triggerDigestMut.isPending ? 'Đang gửi...' : 'Gửi báo cáo sáng ngay'}
+                    </button>
+                  </div>
+                  <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-200 bg-white p-2.5 font-sans text-[11px] text-slate-700">
+                    {digestPreview.ceoSummaryPreview}
+                  </pre>
+                  {digestPreview.state.lastSentAt && (
+                    <div className="text-[11px] text-slate-500">
+                      Lần gửi gần nhất: {formatVnDateTime(digestPreview.state.lastSentAt)} ({digestPreview.state.lastSentCount}{' '}
+                      tin thành công)
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {/* Webhook registration for Production */}
             {isAdmin && (

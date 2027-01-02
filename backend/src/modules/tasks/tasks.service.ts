@@ -31,6 +31,7 @@ import {
   resolveAssignmentAndBorrow,
 } from './borrow.helper';
 import { RecurringTaskService, TaskRecurrenceRule } from './recurring.service';
+import { TaskChecklistService } from './checklist.service';
 import {
   assertCanViewTask,
   buildTaskScopeWhere,
@@ -191,11 +192,12 @@ export class TasksService {
     if (!task) throw new NotFoundError('Không tìm thấy công việc.');
     assertCanViewTask(user, task);
 
-    const [recurrence, fileReviewMap, viewerDeclines, assigneeDeclines] = await Promise.all([
+    const [recurrence, fileReviewMap, viewerDeclines, assigneeDeclines, checklist] = await Promise.all([
       RecurringTaskService.getRule(taskId),
       FileReviewService.getReviewMapForFileIds(task.files.map((f) => f.id)),
       getRecentDeclineStats(user.id),
       task.mainAssigneeId === user.id ? Promise.resolve(null) : getRecentDeclineStats(task.mainAssigneeId),
+      TaskChecklistService.getItems(taskId),
     ]);
 
     const enrichedSubtasks = task.subtasks.map((s) => ({
@@ -215,6 +217,7 @@ export class TasksService {
       recurrence,
       files: enrichedFiles,
       subtasks: enrichedSubtasks,
+      checklist,
       viewerDeclineStats: {
         recentDeclineCount: viewerDeclines.count,
         windowDays: viewerDeclines.windowDays,
@@ -1674,5 +1677,40 @@ export class TasksService {
       columns[t.status].push(enrichTask(t));
     }
     return columns;
+  }
+
+  static async kanbanMove(user: AuthUser, taskId: number, targetStatus: TaskStatus, note?: string) {
+    const task = await TasksRepository.findByIdBasic(taskId);
+    if (!task) throw new NotFoundError('Không tìm thấy công việc.');
+    if (task.status === targetStatus) return this.getById(user, taskId);
+
+    switch (targetStatus) {
+      case TaskStatus.ACCEPTED:
+        return this.accept(user, taskId);
+      case TaskStatus.IN_PROGRESS:
+        return this.updateProgress(user, taskId, {
+          progressPercent: Math.max(task.progressPercent, 10),
+          status: 'IN_PROGRESS',
+          note: note || 'Chuyển sang Đang thực hiện từ Bảng Kanban',
+        });
+      case TaskStatus.WAITING:
+        return this.updateProgress(user, taskId, {
+          progressPercent: task.progressPercent,
+          status: 'WAITING',
+          note: note || 'Chuyển sang Đang chờ phụ thuộc từ Bảng Kanban',
+        });
+      case TaskStatus.SUBMITTED:
+        return this.submit(user, taskId, {
+          submissionNote: note?.trim() || 'Đã hoàn thành và nộp kết quả từ Bảng Kanban',
+        });
+      case TaskStatus.COMPLETED:
+        return this.approve(user, taskId, note || 'Phê duyệt hoàn thành từ Bảng Kanban');
+      case TaskStatus.REVISION_REQUIRED:
+        return this.requestRevision(user, taskId, note?.trim() || 'Yêu cầu chỉnh sửa lại từ Bảng Kanban');
+      case TaskStatus.PENDING_ACCEPTANCE:
+        return this.redispatch(user, taskId, note || 'Chuyển lại Chờ tiếp nhận từ Bảng Kanban');
+      default:
+        throw new BadRequestError(`Không hỗ trợ kéo thẻ trực tiếp sang trạng thái ${targetStatus}.`);
+    }
   }
 }

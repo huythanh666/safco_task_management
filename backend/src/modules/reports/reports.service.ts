@@ -213,10 +213,43 @@ export class ReportsService {
       0
     );
 
+    // Fetch decline counts per employee (and map to department) for KPI reporting
+    const declineRows = await prisma.taskHistory.findMany({
+      where: {
+        fieldName: 'declineReason',
+        ...(filters.fromDate || filters.toDate
+          ? {
+              createdAt: {
+                ...(filters.fromDate ? { gte: filters.fromDate } : {}),
+                ...(filters.toDate ? { lte: filters.toDate } : {}),
+              },
+            }
+          : {}),
+      },
+      select: {
+        actorId: true,
+        task: { select: { assignedDepartmentId: true } },
+      },
+    });
+
+    const declineByUser = new Map<number, number>();
+    const declineByDept = new Map<number, number>();
+    for (const dr of declineRows) {
+      if (dr.actorId) {
+        declineByUser.set(dr.actorId, (declineByUser.get(dr.actorId) ?? 0) + 1);
+      }
+      if (dr.task.assignedDepartmentId) {
+        declineByDept.set(
+          dr.task.assignedDepartmentId,
+          (declineByDept.get(dr.task.assignedDepartmentId) ?? 0) + 1
+        );
+      }
+    }
+
     // Aggregate per employee
     const byEmployeeMap = new Map<
       number,
-      { userId: number; employeeCode: string; fullName: string; total: number; completed: number; onTime: number; overdue: number; extensions: number }
+      { userId: number; employeeCode: string; fullName: string; total: number; completed: number; onTime: number; overdue: number; extensions: number; declines: number }
     >();
     const now = new Date();
     for (const t of tasks) {
@@ -229,6 +262,7 @@ export class ReportsService {
         onTime: 0,
         overdue: 0,
         extensions: 0,
+        declines: declineByUser.get(t.mainAssigneeId) ?? 0,
       };
       emp.total += 1;
       emp.extensions += t.approvals.length;
@@ -244,7 +278,7 @@ export class ReportsService {
     // Aggregate per department
     const byDeptMap = new Map<
       number,
-      { departmentId: number; code: string; name: string; total: number; completed: number; onTime: number; overdue: number; extensions: number }
+      { departmentId: number; code: string; name: string; total: number; completed: number; onTime: number; overdue: number; extensions: number; declines: number }
     >();
     for (const t of tasks) {
       if (!t.assignedDepartment) continue;
@@ -257,6 +291,7 @@ export class ReportsService {
         onTime: 0,
         overdue: 0,
         extensions: 0,
+        declines: declineByDept.get(t.assignedDepartment.id) ?? 0,
       };
       d.total += 1;
       d.extensions += t.approvals.length;
@@ -279,6 +314,7 @@ export class ReportsService {
         totalExtensions,
         approvedExtensions,
         externalDependencyWaitingCount: waitingTasksCount,
+        totalDeclines: declineRows.length,
       },
       byEmployee: Array.from(byEmployeeMap.values()),
       byDepartment: Array.from(byDeptMap.values()),

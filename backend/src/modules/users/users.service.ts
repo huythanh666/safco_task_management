@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../../config/prisma';
 import { BadRequestError, ConflictError, NotFoundError } from '../../utils/errors';
 import { AuditService } from '../audit/audit.service';
+import { PasswordPolicyService } from '../auth/passwordPolicy.service';
+import { ZaloService } from '../zalo/zalo.service';
 import { UsersRepository } from './users.repository';
 
 function mapUser(u: NonNullable<Awaited<ReturnType<typeof UsersRepository.findById>>>) {
@@ -226,5 +228,52 @@ export class UsersService {
       resourceId: id,
       requestId,
     });
+  }
+
+  static async resetPassword(
+    id: number,
+    actorId: number,
+    options?: { newPassword?: string; notifyZalo?: boolean },
+    requestId?: string
+  ) {
+    const existing = await UsersRepository.findById(id);
+    if (!existing) throw new NotFoundError('Không tìm thấy nhân viên.');
+
+    const tempPassword = options?.newPassword?.trim() || 'Safco@2027';
+    const passwordHash = await bcrypt.hash(tempPassword, 10);
+
+    await prisma.$transaction([
+      prisma.user.update({ where: { id }, data: { passwordHash } }),
+      prisma.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+
+    await PasswordPolicyService.setMustChangePassword(id, true, actorId);
+
+    let zaloNotified = false;
+    if (options?.notifyZalo !== false) {
+      const log = await ZaloService.dispatchForUser({
+        userId: id,
+        text: `SAFCO - ĐẶT LẠI MẬT KHẨU TÀI KHOẢN\n\nQuản trị viên đã đặt lại mật khẩu tài khoản ${existing.email} (${existing.employeeCode}) của bạn.\nMật khẩu tạm thời: ${tempPassword}\n\nVui lòng đăng nhập và đổi mật khẩu cá nhân ngay khi vào hệ thống.`,
+      });
+      zaloNotified = log?.status === 'SENT';
+    }
+
+    await AuditService.log({
+      actorId,
+      action: 'USER_PASSWORD_RESET_BY_ADMIN',
+      resourceType: 'User',
+      resourceId: id,
+      requestId,
+      metadata: { targetEmail: existing.email, zaloNotified },
+    });
+
+    return {
+      userId: id,
+      employeeCode: existing.employeeCode,
+      fullName: existing.fullName,
+      email: existing.email,
+      tempPassword,
+      zaloNotified,
+    };
   }
 }

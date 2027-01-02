@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, KeyRound, Plus, Search, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { departmentsApi, usersApi } from '../api/endpoints';
@@ -12,6 +12,7 @@ import { extractApiError, formatVnDateTime } from '../utils/format';
 export function EmployeesPage() {
   const { hasAnyRole } = useAuth();
   const isAdmin = hasAnyRole(['SUPER_ADMIN']);
+  const canResetPwd = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR']);
   const canHandover = hasAnyRole(['SUPER_ADMIN', 'DIRECTOR', 'DEPARTMENT_LEAD']);
   const qc = useQueryClient();
 
@@ -20,6 +21,10 @@ export function EmployeesPage() {
   const [departmentFilter, setDepartmentFilter] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<EmployeeItem | null>(null);
+  const [resetTarget, setResetTarget] = useState<EmployeeItem | null>(null);
+  const [resetCustomPwd, setResetCustomPwd] = useState('Safco@2027');
+  const [resetNotifyZalo, setResetNotifyZalo] = useState(true);
+  const [resetResultMsg, setResetResultMsg] = useState<string | null>(null);
   const [formErr, setFormErr] = useState<string | null>(null);
 
   const [employeeCode, setEmployeeCode] = useState('');
@@ -81,6 +86,24 @@ export function EmployeesPage() {
     },
   });
 
+  const resetPwdMut = useMutation({
+    mutationFn: () =>
+      usersApi.resetPassword(resetTarget!.id, {
+        newPassword: resetCustomPwd.trim() || 'Safco@2027',
+        notifyZalo: resetNotifyZalo,
+      }),
+    onSuccess: (res) => {
+      setResetTarget(null);
+      setFormErr(null);
+      setResetResultMsg(
+        `Đã đặt lại mật khẩu cho ${res.fullName} (${res.email}) thành "${res.tempPassword}". Tài khoản sẽ được nhắc đổi mật khẩu ở lần đăng nhập kế tiếp.${
+          res.zaloNotified ? ' Đã gửi thông báo qua Zalo Bot.' : ''
+        }`
+      );
+    },
+    onError: (e) => setFormErr(extractApiError(e)),
+  });
+
   const handleHierarchySelect = (lvl: HierarchyLevel) => {
     setHierarchyLevel(lvl);
     if (lvl === 'SSS' || lvl === 'SS') setRole('DIRECTOR');
@@ -137,6 +160,20 @@ export function EmployeesPage() {
           <option value="STAFF">4. Nhân viên</option>
         </select>
       </div>
+
+      {resetResultMsg && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-900">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <div className="flex-1 text-xs">{resetResultMsg}</div>
+          <button
+            type="button"
+            onClick={() => setResetResultMsg(null)}
+            className="text-xs font-semibold text-emerald-700 hover:underline"
+          >
+            Đóng
+          </button>
+        </div>
+      )}
 
       {isLoading ? (
         <LoadingState />
@@ -199,6 +236,22 @@ export function EmployeesPage() {
                               <ArrowLeftRight className="h-3.5 w-3.5" />
                               Chuyển giao
                             </Link>
+                          )}
+                          {canResetPwd && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFormErr(null);
+                                setResetCustomPwd('Safco@2027');
+                                setResetNotifyZalo(true);
+                                setResetTarget(emp);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50/70 px-2 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+                              title="Đặt lại mật khẩu tài khoản này"
+                            >
+                              <KeyRound className="h-3.5 w-3.5" />
+                              Reset MK
+                            </button>
                           )}
                           {isAdmin && (
                             <button
@@ -292,6 +345,52 @@ export function EmployeesPage() {
               className="btn-primary"
             >
               Tạo tài khoản
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!resetTarget}
+        title={`Đặt lại mật khẩu — ${resetTarget?.fullName ?? ''}`}
+        onClose={() => setResetTarget(null)}
+      >
+        <div className="space-y-4">
+          {formErr && <ErrorAlert message={formErr} />}
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            Tài khoản <strong>{resetTarget?.email}</strong> ({resetTarget?.employeeCode}) sẽ bị đăng xuất khỏi các thiết
+            bị cũ và được nhắc đổi mật khẩu cá nhân ở lần đăng nhập kế tiếp.
+          </div>
+          <div>
+            <label className="label-field">Mật khẩu tạm thời mới (tối thiểu 8 ký tự) *</label>
+            <input
+              type="text"
+              value={resetCustomPwd}
+              onChange={(e) => setResetCustomPwd(e.target.value)}
+              className="input-field font-mono"
+            />
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={resetNotifyZalo}
+              onChange={(e) => setResetNotifyZalo(e.target.checked)}
+              className="accent-navy-700"
+            />
+            Gửi mật khẩu tạm thời về Zalo nhân sự (nếu đã liên kết Bot Safco Agent)
+          </label>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setResetTarget(null)} className="btn-secondary">
+              Hủy
+            </button>
+            <button
+              type="button"
+              onClick={() => resetPwdMut.mutate()}
+              disabled={resetPwdMut.isPending || resetCustomPwd.trim().length < 8}
+              className="btn-primary"
+            >
+              <KeyRound className="h-4 w-4" />
+              {resetPwdMut.isPending ? 'Đang đặt lại...' : 'Xác nhận đặt lại mật khẩu'}
             </button>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { AssignmentType, TaskPriority, TaskStatus } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { sendPaginated, sendSuccess } from '../../utils/response';
+import { TaskChecklistService } from './checklist.service';
 import { TasksService } from './tasks.service';
 
 export class TasksController {
@@ -193,6 +194,52 @@ export class TasksController {
       const departmentId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
       const data = await TasksService.getKanban(req.user!, departmentId);
       return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async kanbanMove(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await TasksService.kanbanMove(
+        req.user!,
+        Number(req.params.id),
+        req.body.targetStatus,
+        req.body.note
+      );
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async addChecklistItem(req: Request, res: Response, next: NextFunction) {
+    try {
+      const items = await TaskChecklistService.addItem(req.user!, Number(req.params.id), req.body.title);
+      return sendSuccess(res, items, 201);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async updateChecklistItem(req: Request, res: Response, next: NextFunction) {
+    try {
+      const items = await TaskChecklistService.updateItem(
+        req.user!,
+        Number(req.params.id),
+        String(req.params.itemId),
+        req.body
+      );
+      return sendSuccess(res, items);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async deleteChecklistItem(req: Request, res: Response, next: NextFunction) {
+    try {
+      const items = await TaskChecklistService.deleteItem(req.user!, Number(req.params.id), String(req.params.itemId));
+      return sendSuccess(res, items);
     } catch (err) {
       next(err);
     }

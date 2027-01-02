@@ -19,3 +19,17 @@ export const changePasswordSchema = z.object({
     newPassword: z.string().min(8, 'Mật khẩu mới tối thiểu 8 ký tự'),
   }),
 });
+
+export const forgotPasswordRequestSchema = z.object({
+  body: z.object({
+    email: z.string().min(2, 'Vui lòng nhập tên đăng nhập hoặc mã nhân viên').max(150).trim().toLowerCase(),
+  }),
+});
+
+export const forgotPasswordVerifySchema = z.object({
+  body: z.object({
+    email: z.string().min(2).max(150).trim().toLowerCase(),
+    otp: z.string().regex(/^\d{6}$/, 'Mã OTP gồm đúng 6 chữ số'),
+    newPassword: z.string().min(8, 'Mật khẩu mới tối thiểu 8 ký tự').max(128),
+  }),
+});

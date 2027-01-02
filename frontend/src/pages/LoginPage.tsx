@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Lock, Shield, User } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, KeyRound, Lock, Shield, User } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { z } from 'zod';
-import { ErrorAlert } from '../components/ui/Feedback';
+import { authApi } from '../api/endpoints';
+import { ErrorAlert, Modal } from '../components/ui/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { extractApiError } from '../utils/format';
 
@@ -29,6 +30,55 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+
+  // Forgot password via Zalo Bot OTP modal state
+  const [showForgot, setShowForgot] = useState(false);
+  const [forgotStep, setForgotStep] = useState<'request' | 'verify' | 'done'>('request');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotNewPwd, setForgotNewPwd] = useState('');
+  const [forgotConfirmPwd, setForgotConfirmPwd] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotErr, setForgotErr] = useState<string | null>(null);
+  const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+
+  const handleRequestOtp = async () => {
+    setForgotErr(null);
+    setForgotBusy(true);
+    try {
+      const res = await authApi.forgotPasswordRequest(forgotEmail.trim());
+      setForgotMsg(res.message);
+      setForgotStep('verify');
+    } catch (e) {
+      setForgotErr(extractApiError(e));
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setForgotErr(null);
+    if (forgotNewPwd !== forgotConfirmPwd) {
+      setForgotErr('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      const res = await authApi.forgotPasswordVerify({
+        email: forgotEmail.trim(),
+        otp: forgotOtp.trim(),
+        newPassword: forgotNewPwd,
+      });
+      setForgotMsg(res.message);
+      setForgotStep('done');
+      setValue('email', forgotEmail.trim());
+      setValue('password', '');
+    } catch (e) {
+      setForgotErr(extractApiError(e));
+    } finally {
+      setForgotBusy(false);
+    }
+  };
 
   const {
     register,
@@ -113,6 +163,25 @@ export function LoginPage() {
           <button type="submit" disabled={isSubmitting} className="btn-primary w-full py-2.5">
             {isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập hệ thống'}
           </button>
+
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setForgotStep('request');
+                setForgotErr(null);
+                setForgotMsg(null);
+                setForgotOtp('');
+                setForgotNewPwd('');
+                setForgotConfirmPwd('');
+                setShowForgot(true);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-navy-700 hover:text-navy-900 hover:underline"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              Quên mật khẩu? Nhận mã OTP qua Zalo Bot
+            </button>
+          </div>
         </form>
 
         {import.meta.env.DEV && (
@@ -140,6 +209,121 @@ export function LoginPage() {
           </div>
         )}
       </div>
+
+      {/* Modal Quên mật khẩu qua OTP Zalo Bot */}
+      <Modal
+        open={showForgot}
+        title="Đặt lại mật khẩu qua OTP Zalo Bot"
+        onClose={() => setShowForgot(false)}
+      >
+        <div className="space-y-4">
+          {forgotErr && <ErrorAlert message={forgotErr} />}
+          {forgotMsg && (
+            <div className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              <span>{forgotMsg}</span>
+            </div>
+          )}
+
+          {forgotStep === 'request' && (
+            <>
+              <p className="text-xs text-slate-600">
+                Nhập <strong>tên đăng nhập</strong> (VD: <code>nguyenhuythanh</code>) hoặc <strong>mã nhân viên</strong>{' '}
+                (VD: <code>SAF-0010</code>). Hệ thống sẽ gửi mã OTP 6 chữ số về Zalo đã liên kết với{' '}
+                <strong>Bot Safco Agent</strong>.
+              </p>
+              <div>
+                <label className="label-field">Tên đăng nhập hoặc Mã nhân viên *</label>
+                <input
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="nguyenhuythanh hoặc SAF-0010"
+                  className="input-field"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setShowForgot(false)} className="btn-secondary">
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRequestOtp}
+                  disabled={forgotBusy || forgotEmail.trim().length < 2}
+                  className="btn-primary"
+                >
+                  {forgotBusy ? 'Đang gửi OTP...' : 'Gửi mã OTP qua Zalo'}
+                </button>
+              </div>
+            </>
+          )}
+
+          {forgotStep === 'verify' && (
+            <>
+              <div>
+                <label className="label-field">Mã OTP 6 chữ số từ Bot Safco Agent *</label>
+                <input
+                  value={forgotOtp}
+                  onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="123456"
+                  maxLength={6}
+                  className="input-field font-mono text-base tracking-widest"
+                />
+              </div>
+              <div>
+                <label className="label-field">Mật khẩu mới (tối thiểu 8 ký tự) *</label>
+                <input
+                  type="password"
+                  value={forgotNewPwd}
+                  onChange={(e) => setForgotNewPwd(e.target.value)}
+                  placeholder="••••••••"
+                  className="input-field"
+                />
+              </div>
+              <div>
+                <label className="label-field">Xác nhận mật khẩu mới *</label>
+                <input
+                  type="password"
+                  value={forgotConfirmPwd}
+                  onChange={(e) => setForgotConfirmPwd(e.target.value)}
+                  placeholder="••••••••"
+                  className="input-field"
+                />
+              </div>
+              <div className="flex justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleRequestOtp}
+                  disabled={forgotBusy}
+                  className="btn-secondary text-xs"
+                >
+                  Gửi lại OTP
+                </button>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setShowForgot(false)} className="btn-secondary">
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleVerifyOtp}
+                    disabled={forgotBusy || forgotOtp.length !== 6 || forgotNewPwd.length < 8}
+                    className="btn-primary"
+                  >
+                    {forgotBusy ? 'Đang xác nhận...' : 'Đổi mật khẩu'}
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {forgotStep === 'done' && (
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setShowForgot(false)} className="btn-primary">
+                Quay lại đăng nhập ngay
+              </button>
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

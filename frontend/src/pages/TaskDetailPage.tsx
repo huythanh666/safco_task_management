@@ -9,6 +9,7 @@ import {
   Edit3,
   GitBranch,
   History,
+  ListChecks,
   MessageSquare,
   PauseCircle,
   PlayCircle,
@@ -17,6 +18,7 @@ import {
   RotateCcw,
   Send,
   ShieldCheck,
+  Trash2,
   UserCheck,
   Users,
   XCircle,
@@ -94,6 +96,9 @@ export function TaskDetailPage() {
   const [handoverReasonNote, setHandoverReasonNote] = useState('');
 
   const [commentText, setCommentText] = useState('');
+  const [mentionedUserIds, setMentionedUserIds] = useState<number[]>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [newChecklistTitle, setNewChecklistTitle] = useState('');
 
   const { data: task, isLoading, error } = useQuery({
     queryKey: ['tasks', taskId],
@@ -289,13 +294,74 @@ export function TaskDetailPage() {
   });
 
   const commentMut = useMutation({
-    mutationFn: () => commentsApi.create(taskId, { content: commentText }),
+    mutationFn: () =>
+      commentsApi.create(taskId, {
+        content: commentText,
+        mentionedUserIds: Array.from(new Set(mentionedUserIds)),
+      }),
     onSuccess: () => {
       setCommentText('');
+      setMentionedUserIds([]);
+      setMentionQuery(null);
       refreshAll();
     },
     onError: (e) => setActionError(extractApiError(e)),
   });
+
+  const addChecklistMut = useMutation({
+    mutationFn: () => tasksApi.addChecklistItem(taskId, newChecklistTitle.trim()),
+    onSuccess: () => {
+      setNewChecklistTitle('');
+      qc.invalidateQueries({ queryKey: ['tasks', taskId] });
+    },
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const toggleChecklistMut = useMutation({
+    mutationFn: (args: { itemId: string; isDone: boolean }) =>
+      tasksApi.updateChecklistItem(taskId, args.itemId, { isDone: args.isDone }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks', taskId] }),
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const deleteChecklistMut = useMutation({
+    mutationFn: (itemId: string) => tasksApi.deleteChecklistItem(taskId, itemId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['tasks', taskId] }),
+    onError: (e) => setActionError(extractApiError(e)),
+  });
+
+  const mentionCandidates = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const norm = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .toLowerCase();
+    const q = norm(mentionQuery);
+    return (usersData?.items ?? [])
+      .filter((emp) => emp.id !== user?.id)
+      .filter((emp) => !q || norm(`${emp.fullName} ${emp.employeeCode}`).includes(q))
+      .slice(0, 6);
+  }, [mentionQuery, usersData, user]);
+
+  const handleCommentChange = (val: string) => {
+    setCommentText(val);
+    const match = val.match(/(?:^|\s)@([^\s@]{0,24})$/);
+    if (match) {
+      setMentionQuery(match[1]);
+    } else {
+      setMentionQuery(null);
+    }
+  };
+
+  const handlePickMention = (emp: { id: number; fullName: string }) => {
+    const replaced = commentText.replace(/(^|\s)@[^\s@]{0,24}$/, `$1@${emp.fullName} `);
+    setCommentText(replaced);
+    setMentionedUserIds((prev) => (prev.includes(emp.id) ? prev : [...prev, emp.id]));
+    setMentionQuery(null);
+  };
 
   const toggleRecurrenceMut = useMutation({
     mutationFn: (nextActive: boolean) => tasksApi.updateRecurrence(taskId, { isActive: nextActive }),
@@ -595,6 +661,103 @@ export function TaskDetailPage() {
             ) : null}
           </div>
 
+          {/* Quick Checklist */}
+          <div className="card p-5 space-y-3.5">
+            {(() => {
+              const items = task.checklist ?? [];
+              const doneCount = items.filter((i) => i.isDone).length;
+              const pct = items.length > 0 ? Math.round((doneCount / items.length) * 100) : 0;
+              return (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ListChecks className="h-4 w-4 text-navy-700" />
+                      <h2 className="text-base font-semibold text-slate-900">
+                        Checklist nhanh ({doneCount}/{items.length})
+                      </h2>
+                    </div>
+                    {items.length > 0 && (
+                      <span className="rounded-full bg-leaf-50 px-2.5 py-0.5 text-xs font-semibold text-leaf-700">
+                        {pct}% hoàn thành
+                      </span>
+                    )}
+                  </div>
+
+                  {items.length > 0 && <ProgressBar value={pct} />}
+
+                  {items.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      Chưa có đầu mục kiểm tra nào. Thêm nhanh các bước cần làm mà không cần tách công việc con.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+                      {items.map((item) => (
+                        <li key={item.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                          <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={item.isDone}
+                              disabled={!isActive || toggleChecklistMut.isPending}
+                              onChange={(e) =>
+                                toggleChecklistMut.mutate({ itemId: item.id, isDone: e.target.checked })
+                              }
+                              className="mt-1 h-4 w-4 shrink-0 accent-navy-700"
+                            />
+                            <div className="min-w-0">
+                              <span className={item.isDone ? 'text-slate-400 line-through' : 'text-slate-800'}>
+                                {item.title}
+                              </span>
+                              {item.isDone && item.completedByName && (
+                                <div className="text-[11px] text-emerald-700">
+                                  ✓ {item.completedByName} • {formatVnDateTime(item.completedAt)}
+                                </div>
+                              )}
+                            </div>
+                          </label>
+                          {isActive && (
+                            <button
+                              type="button"
+                              onClick={() => deleteChecklistMut.mutate(item.id)}
+                              className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                              title="Xóa đầu mục"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {isActive && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (newChecklistTitle.trim()) addChecklistMut.mutate();
+                      }}
+                      className="flex gap-2"
+                    >
+                      <input
+                        value={newChecklistTitle}
+                        onChange={(e) => setNewChecklistTitle(e.target.value)}
+                        placeholder="+ Thêm đầu mục kiểm tra nhanh (VD: Kiểm tra báo giá NCC A)..."
+                        className="input-field flex-1 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={addChecklistMut.isPending || !newChecklistTitle.trim()}
+                        className="btn-secondary shrink-0 px-3 py-1.5 text-xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Thêm
+                      </button>
+                    </form>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+
           {/* Subtasks */}
           <div className="card p-5">
             <div className="mb-4 flex items-center justify-between">
@@ -733,29 +896,65 @@ export function TaskDetailPage() {
                     <span className="font-semibold text-slate-800">{c.author.fullName}</span>
                     <span>{formatVnDateTime(c.createdAt)}</span>
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap text-slate-700">{c.content}</p>
+                  <p className="mt-1 whitespace-pre-wrap text-slate-700">
+                    {c.content.split(/(@[\p{L}\s]{2,36})/gu).map((part, idx) =>
+                      part.startsWith('@') ? (
+                        <span
+                          key={idx}
+                          className="rounded bg-navy-100/80 px-1 py-0.5 font-semibold text-navy-800"
+                        >
+                          {part}
+                        </span>
+                      ) : (
+                        <span key={idx}>{part}</span>
+                      )
+                    )}
+                  </p>
                 </div>
               ))}
               {!comments?.length && <p className="text-sm text-slate-500">Chưa có bình luận nào.</p>}
             </div>
 
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (commentText.trim()) commentMut.mutate();
-              }}
-              className="flex gap-2"
-            >
-              <input
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                placeholder="Nhập nội dung trao đổi..."
-                className="input-field flex-1"
-              />
-              <button type="submit" disabled={commentMut.isPending || !commentText.trim()} className="btn-primary">
-                Gửi
-              </button>
-            </form>
+            <div className="relative">
+              {mentionQuery !== null && mentionCandidates.length > 0 && (
+                <div className="absolute bottom-full left-0 z-20 mb-1.5 w-full max-w-md rounded-xl border border-navy-200 bg-white p-1.5 shadow-xl">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-slate-500">
+                    Gắn thẻ đồng nghiệp (gửi thông báo + Zalo Bot):
+                  </div>
+                  {mentionCandidates.map((emp) => (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => handlePickMention(emp)}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-navy-50"
+                    >
+                      <span className="font-semibold text-slate-900">{emp.fullName}</span>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        {emp.employeeCode} • {emp.departments[0]?.name ?? '—'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (commentText.trim()) commentMut.mutate();
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  value={commentText}
+                  onChange={(e) => handleCommentChange(e.target.value)}
+                  placeholder="Nhập nội dung trao đổi... (Gõ @tên để nhắc đồng nghiệp)"
+                  className="input-field flex-1"
+                />
+                <button type="submit" disabled={commentMut.isPending || !commentText.trim()} className="btn-primary">
+                  Gửi
+                </button>
+              </form>
+            </div>
           </div>
         </div>
 

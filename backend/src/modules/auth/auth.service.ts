@@ -10,7 +10,9 @@ import {
   signAccessToken,
 } from '../../utils/jwt';
 import { AuditService } from '../audit/audit.service';
+import { ZaloService } from '../zalo/zalo.service';
 import { AuthRepository } from './auth.repository';
+import { PasswordPolicyService } from './passwordPolicy.service';
 
 function formatUserProfile(user: NonNullable<Awaited<ReturnType<typeof AuthRepository.findUserById>>>) {
   const roles = user.userRoles.map((ur) => ur.role.code);
@@ -123,10 +125,16 @@ export class AuthService {
       metadata: { loginIdentifier: email },
     });
 
+    const policy = await PasswordPolicyService.getPolicy(user.id);
+    const isAdminAccount = profile.roles.includes('SUPER_ADMIN');
+    const isUsingDefaultPwd = password === 'Safco@2027' || password === 'Safco@2026';
+    const mustChangePassword =
+      policy !== null ? policy.mustChangePassword : !isAdminAccount && isUsingDefaultPwd;
+
     return {
       accessToken,
       refreshToken: rawRefreshToken,
-      user: profile,
+      user: { ...profile, mustChangePassword },
     };
   }
 
@@ -226,7 +234,11 @@ export class AuthService {
   static async getMe(userId: number) {
     const user = await AuthRepository.findUserById(userId);
     if (!user) throw new UnauthorizedError();
-    return formatUserProfile(user);
+    const policy = await PasswordPolicyService.getPolicy(userId);
+    return {
+      ...formatUserProfile(user),
+      mustChangePassword: policy?.mustChangePassword ?? false,
+    };
   }
 
   static async changePassword(userId: number, currentPassword: string, newPassword: string, requestId?: string) {
@@ -244,6 +256,8 @@ export class AuthService {
       prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
     ]);
 
+    await PasswordPolicyService.setMustChangePassword(userId, false, userId);
+
     await AuditService.log({
       actorId: userId,
       action: 'AUTH_PASSWORD_CHANGED',
@@ -251,5 +265,103 @@ export class AuthService {
       resourceId: userId,
       requestId,
     });
+  }
+
+  static async requestPasswordResetOtp(
+    identifier: string,
+    context: { ipAddress?: string; userAgent?: string; requestId?: string }
+  ) {
+    const user = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        status: UserStatus.ACTIVE,
+        OR: [{ email: identifier }, { employeeCode: identifier.toUpperCase() }],
+      },
+      include: { employeeZaloAccount: true },
+    });
+
+    if (!user) {
+      throw new BadRequestError(
+        'Không tìm thấy tài khoản nhân viên đang hoạt động với tên đăng nhập / mã NV này.',
+        'ACCOUNT_NOT_FOUND'
+      );
+    }
+
+    const zaloChatId = user.employeeZaloAccount?.zaloUserId;
+    if (!zaloChatId) {
+      throw new BadRequestError(
+        'Tài khoản này chưa liên kết Zalo Bot nên không thể nhận mã OTP tự động. Vui lòng nhắn tin với Bot Safco Agent lệnh /link <Mã NV> hoặc liên hệ Admin/IT để đặt lại mật khẩu.',
+        'ZALO_NOT_LINKED'
+      );
+    }
+
+    const { otp } = await PasswordPolicyService.issueOtp(user.id);
+
+    const log = await ZaloService.dispatchForUser({
+      userId: user.id,
+      text: `SAFCO - MÃ OTP ĐẶT LẠI MẬT KHẨU\n\nXin chào ${user.fullName} (${user.employeeCode}),\nMã OTP xác thực của bạn là: ${otp}\n\nMã có hiệu lực trong 10 phút. Tuyệt đối không chia sẻ mã này cho người khác.`,
+    });
+
+    await AuditService.log({
+      actorId: user.id,
+      action: 'AUTH_PASSWORD_OTP_REQUESTED',
+      resourceType: 'User',
+      resourceId: user.id,
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+      requestId: context.requestId,
+      metadata: { deliveryStatus: log?.status ?? 'UNKNOWN' },
+    });
+
+    return {
+      message: `Đã gửi mã OTP 6 chữ số về Zalo (${user.employeeZaloAccount?.zaloDisplayName || 'đã liên kết'}). Vui lòng kiểm tra tin nhắn từ Bot Safco Agent.`,
+      zaloDisplayName: user.employeeZaloAccount?.zaloDisplayName ?? null,
+      expiresInMinutes: 10,
+      deliveryStatus: log?.status ?? 'SENT',
+    };
+  }
+
+  static async verifyPasswordResetOtp(
+    identifier: string,
+    otp: string,
+    newPassword: string,
+    context: { ipAddress?: string; userAgent?: string; requestId?: string }
+  ) {
+    const user = await prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        status: UserStatus.ACTIVE,
+        OR: [{ email: identifier }, { employeeCode: identifier.toUpperCase() }],
+      },
+    });
+
+    if (!user) {
+      throw new BadRequestError('Tài khoản không tồn tại hoặc đã bị khóa.', 'ACCOUNT_NOT_FOUND');
+    }
+
+    const check = await PasswordPolicyService.verifyAndConsumeOtp(user.id, otp);
+    if (!check.ok) {
+      throw new BadRequestError(check.reason ?? 'Mã OTP không hợp lệ.', 'INVALID_OTP');
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { passwordHash: newHash } }),
+      prisma.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+
+    await PasswordPolicyService.setMustChangePassword(user.id, false, user.id);
+
+    await AuditService.log({
+      actorId: user.id,
+      action: 'AUTH_PASSWORD_RESET_BY_OTP',
+      resourceType: 'User',
+      resourceId: user.id,
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+      requestId: context.requestId,
+    });
+
+    return { message: 'Đặt lại mật khẩu thành công. Bạn có thể đăng nhập ngay bằng mật khẩu mới.' };
   }
 }

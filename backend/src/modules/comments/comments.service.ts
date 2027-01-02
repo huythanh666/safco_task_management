@@ -6,6 +6,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RealtimeHub } from '../realtime/realtime.service';
 import { assertCanViewTask, isExecutive } from '../tasks/task.policy';
 import { TasksRepository } from '../tasks/tasks.repository';
+import { ZaloService } from '../zalo/zalo.service';
 
 export class CommentsService {
   static async listByTask(user: AuthUser, taskId: number, subtaskId?: number) {
@@ -113,6 +114,14 @@ export class CommentsService {
         comment: created,
       },
     });
+
+    // Notify explicitly @mentioned colleagues via Zalo Bot if linked
+    for (const uid of mentionedIds) {
+      await ZaloService.dispatchForUser({
+        userId: uid,
+        text: `SAFCO - BẠN ĐƯỢC NHẮC TÊN TRONG BÌNH LUẬN\n\n${user.fullName} đã nhắc đến bạn tại công việc ${task.taskCode}: "${task.title}"\nNội dung: ${input.content.slice(0, 220)}`,
+      });
+    }
 
     return created;
   }

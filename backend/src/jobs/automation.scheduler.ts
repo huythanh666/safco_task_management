@@ -1,5 +1,6 @@
 import { RecurringTaskService } from '../modules/tasks/recurring.service';
 import { TasksService } from '../modules/tasks/tasks.service';
+import { MorningDigestService } from './morningDigest.job';
 import { reconcileDueReminders } from './reminder.processor';
 
 let timer: NodeJS.Timeout | null = null;
@@ -26,6 +27,14 @@ async function tickAutomation() {
       } catch (err) {
         console.error(`[Automation] Failed to spawn recurring task #${rule.taskId}:`, err);
       }
+    }
+
+    // 3. Dispatch 08:00 AM Vietnam Morning Digest via Zalo Bot (once per day)
+    const digestRes = await MorningDigestService.dispatchDailyDigest();
+    if (!digestRes.skipped) {
+      console.log(
+        `[Automation] Morning Digest (${digestRes.dateVn}) dispatched to ${digestRes.sentCount}/${digestRes.totalRecipients} recipient(s).`
+      );
     }
   } catch (err) {
     console.error('[Automation] Scheduler tick error:', err);

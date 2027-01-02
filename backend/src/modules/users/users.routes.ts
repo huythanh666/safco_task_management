@@ -8,6 +8,7 @@ import {
   assignRolesSchema,
   createUserSchema,
   listUsersSchema,
+  resetUserPasswordSchema,
   updateProfileSchema,
   updateUserSchema,
 } from './users.schema';
@@ -37,6 +38,13 @@ router.put(
   requireRoles(RoleCode.SUPER_ADMIN),
   validate(assignRolesSchema),
   UsersController.assignRoles
+);
+router.post(
+  '/:id/reset-password',
+  authenticate,
+  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR),
+  validate(resetUserPasswordSchema),
+  UsersController.resetPassword
 );
 router.delete('/:id', authenticate, requireRoles(RoleCode.SUPER_ADMIN), UsersController.remove);
 

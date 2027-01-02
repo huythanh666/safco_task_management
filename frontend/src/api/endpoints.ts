@@ -9,6 +9,7 @@ import {
   HandoverReasonType,
   HandoverRecord,
   HolidayItem,
+  MorningDigestPreviewResponse,
   NotificationItem,
   NotificationLogItem,
   PaginationMeta,
@@ -17,6 +18,7 @@ import {
   SubtaskItem,
   SystemSettingItem,
   TaskApprovalItem,
+  TaskChecklistItem,
   TaskCommentItem,
   TaskItem,
   TaskReminderItem,
@@ -43,6 +45,19 @@ export const authApi = {
     const res = await apiClient.patch('/auth/change-password', { currentPassword, newPassword });
     return res.data.data;
   },
+  forgotPasswordRequest: async (email: string) => {
+    const res = await apiClient.post('/auth/forgot-password/request', { email });
+    return res.data.data as {
+      message: string;
+      zaloDisplayName: string | null;
+      expiresInMinutes: number;
+      deliveryStatus: string;
+    };
+  },
+  forgotPasswordVerify: async (payload: { email: string; otp: string; newPassword: string }) => {
+    const res = await apiClient.post('/auth/forgot-password/verify', payload);
+    return res.data.data as { message: string };
+  },
 };
 
 export const usersApi = {
@@ -64,6 +79,17 @@ export const usersApi = {
   },
   remove: async (id: number) => {
     await apiClient.delete(`/users/${id}`);
+  },
+  resetPassword: async (id: number, payload?: { newPassword?: string; notifyZalo?: boolean }) => {
+    const res = await apiClient.post(`/users/${id}/reset-password`, payload ?? {});
+    return res.data.data as {
+      userId: number;
+      employeeCode: string;
+      fullName: string;
+      email: string;
+      tempPassword: string;
+      zaloNotified: boolean;
+    };
   },
 };
 
@@ -154,6 +180,22 @@ export const tasksApi = {
   updateTeam: async (id: number, payload: { leadUserId: number; collaboratorIds: number[] }) => {
     const res = await apiClient.patch(`/tasks/${id}/team`, payload);
     return res.data.data as TaskItem;
+  },
+  kanbanMove: async (id: number, targetStatus: TaskStatus, note?: string) => {
+    const res = await apiClient.patch(`/tasks/${id}/kanban-move`, { targetStatus, note });
+    return res.data.data as TaskItem;
+  },
+  addChecklistItem: async (id: number, title: string) => {
+    const res = await apiClient.post(`/tasks/${id}/checklist`, { title });
+    return res.data.data as TaskChecklistItem[];
+  },
+  updateChecklistItem: async (id: number, itemId: string, patch: { isDone?: boolean; title?: string }) => {
+    const res = await apiClient.patch(`/tasks/${id}/checklist/${itemId}`, patch);
+    return res.data.data as TaskChecklistItem[];
+  },
+  deleteChecklistItem: async (id: number, itemId: string) => {
+    const res = await apiClient.delete(`/tasks/${id}/checklist/${itemId}`);
+    return res.data.data as TaskChecklistItem[];
   },
   calendar: async (params?: { fromDate?: string; toDate?: string }) => {
     const res = await apiClient.get('/tasks/calendar', { params });
@@ -246,6 +288,14 @@ export const filesApi = {
     link.click();
     link.remove();
     window.URL.revokeObjectURL(url);
+  },
+  fetchBlob: async (fileId: number, fallbackMime?: string) => {
+    const res = await apiClient.get(`/files/${fileId}/download`, {
+      responseType: 'blob',
+    });
+    const rawMime = res.headers['content-type'];
+    const mime = typeof rawMime === 'string' && rawMime ? rawMime : fallbackMime || 'application/octet-stream';
+    return new Blob([res.data], { type: mime });
   },
   remove: async (fileId: number) => {
     await apiClient.delete(`/files/${fileId}`);
@@ -470,6 +520,23 @@ export const zaloApi = {
   listLogs: async (params?: { page?: number; limit?: number; channel?: string; status?: string }) => {
     const res = await apiClient.get('/zalo/logs', { params });
     return { items: res.data.data as NotificationLogItem[], pagination: res.data.pagination as PaginationMeta };
+  },
+  previewMorningDigest: async () => {
+    const res = await apiClient.get('/zalo/morning-digest/preview');
+    return res.data.data as MorningDigestPreviewResponse;
+  },
+  updateMorningDigestConfig: async (payload: { enabled?: boolean; sendHourVn?: number }) => {
+    const res = await apiClient.put('/zalo/morning-digest/config', payload);
+    return res.data.data;
+  },
+  triggerMorningDigest: async () => {
+    const res = await apiClient.post('/zalo/morning-digest/trigger');
+    return res.data.data as {
+      skipped: boolean;
+      dateVn?: string;
+      totalRecipients?: number;
+      sentCount?: number;
+    };
   },
 };
 

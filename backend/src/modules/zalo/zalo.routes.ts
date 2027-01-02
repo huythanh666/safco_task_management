@@ -58,5 +58,23 @@ router.post(
   ZaloController.testSend
 );
 router.get('/zalo/logs', authenticate, requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR), ZaloController.listLogs);
+router.get(
+  '/zalo/morning-digest/preview',
+  authenticate,
+  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR),
+  ZaloController.previewMorningDigest
+);
+router.put(
+  '/zalo/morning-digest/config',
+  authenticate,
+  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR),
+  ZaloController.updateMorningDigestConfig
+);
+router.post(
+  '/zalo/morning-digest/trigger',
+  authenticate,
+  requireRoles(RoleCode.SUPER_ADMIN, RoleCode.DIRECTOR),
+  ZaloController.triggerMorningDigest
+);
 
 export default router;

@@ -150,3 +150,29 @@ export const updateTaskTeamSchema = z.object({
     collaboratorIds: z.array(z.number().int().positive()).default([]),
   }),
 });
+
+export const addChecklistItemSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({
+    title: z.string().min(1, 'Vui lòng nhập nội dung đầu mục kiểm tra').max(300).trim(),
+  }),
+});
+
+export const updateChecklistItemSchema = z.object({
+  params: z.object({
+    id: z.coerce.number().int().positive(),
+    itemId: z.string().min(1).max(64),
+  }),
+  body: z.object({
+    isDone: z.boolean().optional(),
+    title: z.string().min(1).max(300).trim().optional(),
+  }),
+});
+
+export const kanbanMoveSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({
+    targetStatus: z.nativeEnum(TaskStatus),
+    note: z.string().max(1000).optional(),
+  }),
+});

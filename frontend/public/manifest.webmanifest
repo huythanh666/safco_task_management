@@ -1,0 +1,26 @@
+{
+  "name": "SAFCO Giao Việc — Quản lý Công việc Doanh nghiệp",
+  "short_name": "SAFCO Giao Việc",
+  "description": "Hệ thống quản lý giao việc, theo dõi deadline, điều phối tải & nhắc việc tự động qua Zalo Bot — SAFCO Fine Foods",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F6FAF7",
+  "theme_color": "#145B3A",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/safco-favicon.png?v=2",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/safco-favicon.png?v=2",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

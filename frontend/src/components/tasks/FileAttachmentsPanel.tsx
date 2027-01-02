@@ -5,6 +5,7 @@ import {
   Cloud,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Info,
   Paperclip,
@@ -71,6 +72,46 @@ export function FileAttachmentsPanel({
   const [rejectNote, setRejectNote] = useState('');
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{
+    file: TaskFileItem;
+    blobUrl: string;
+    kind: 'image' | 'pdf' | 'text';
+    textContent?: string;
+  } | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<number | null>(null);
+
+  const getPreviewKind = (f: TaskFileItem): 'image' | 'pdf' | 'text' | null => {
+    const mime = (f.mimeType || '').toLowerCase();
+    const name = f.fileName.toLowerCase();
+    if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/.test(name)) return 'image';
+    if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
+    if (mime.startsWith('text/') || /\.(txt|csv|log|md|json)$/.test(name)) return 'text';
+    return null;
+  };
+
+  const closePreview = () => {
+    if (previewTarget?.blobUrl) {
+      window.URL.revokeObjectURL(previewTarget.blobUrl);
+    }
+    setPreviewTarget(null);
+  };
+
+  const handlePreview = async (file: TaskFileItem) => {
+    const kind = getPreviewKind(file);
+    if (!kind) return;
+    setErrMsg(null);
+    setPreviewLoadingId(file.id);
+    try {
+      const blob = await filesApi.fetchBlob(file.id, file.mimeType);
+      const blobUrl = window.URL.createObjectURL(blob);
+      const textContent = kind === 'text' ? await blob.text() : undefined;
+      setPreviewTarget({ file, blobUrl, kind, textContent });
+    } catch (e) {
+      setErrMsg(extractApiError(e, 'Không thể mở xem trước tệp này.'));
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
 
   const visibleFiles = isBossOnly
     ? files.filter(
@@ -356,6 +397,18 @@ export function FileAttachmentsPanel({
                       </button>
                     </>
                   )}
+                  {getPreviewKind(f) && (
+                    <button
+                      type="button"
+                      onClick={() => handlePreview(f)}
+                      disabled={previewLoadingId === f.id}
+                      className="btn-secondary border-navy-200 px-2.5 py-1 text-xs text-navy-800 hover:bg-navy-50"
+                      title="Xem trước trực tiếp trên trình duyệt"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      {previewLoadingId === f.id ? 'Đang mở...' : 'Xem trước'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleDownload(f)}
@@ -424,6 +477,68 @@ export function FileAttachmentsPanel({
             </button>
           </div>
         </div>
+      </Modal>
+
+      {/* Modal Xem trước Ảnh / PDF / Văn bản trực tiếp */}
+      <Modal
+        open={!!previewTarget}
+        title={previewTarget ? `Xem trước: ${previewTarget.file.fileName}` : 'Xem trước tệp'}
+        onClose={closePreview}
+        maxWidth="max-w-4xl"
+      >
+        {previewTarget && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>
+                Người tải: <strong className="text-slate-800">{previewTarget.file.uploader.fullName}</strong> •{' '}
+                {formatFileSize(previewTarget.file.fileSize)} • {formatVnDateTime(previewTarget.file.createdAt)}
+              </span>
+              <div className="flex gap-2">
+                <a
+                  href={previewTarget.blobUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-secondary px-2.5 py-1 text-xs"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Mở tab mới
+                </a>
+                <button
+                  type="button"
+                  onClick={() => handleDownload(previewTarget.file)}
+                  className="btn-primary px-2.5 py-1 text-xs"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Tải xuống
+                </button>
+              </div>
+            </div>
+
+            {previewTarget.kind === 'image' && (
+              <div className="flex max-h-[72vh] items-center justify-center overflow-auto rounded-xl border border-slate-200 bg-slate-900/5 p-3">
+                <img
+                  src={previewTarget.blobUrl}
+                  alt={previewTarget.file.fileName}
+                  className="max-h-[68vh] w-auto rounded-lg object-contain shadow-sm"
+                />
+              </div>
+            )}
+
+            {previewTarget.kind === 'pdf' && (
+              <iframe
+                src={previewTarget.blobUrl}
+                title={previewTarget.file.fileName}
+                className="h-[72vh] w-full rounded-xl border border-slate-200 bg-white"
+              />
+            )}
+
+            {previewTarget.kind === 'text' && (
+              <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-xs text-slate-800">
+                {previewTarget.textContent}
+              </pre>
+            )}
+          </div>
+        )}
       </Modal>
 
       <ConfirmDialog

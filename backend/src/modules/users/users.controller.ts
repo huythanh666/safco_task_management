@@ -81,4 +81,18 @@ export class UsersController {
       next(err);
     }
   }
+
+  static async resetPassword(req: Request, res: Response, next: NextFunction) {
+    try {
+      const data = await UsersService.resetPassword(
+        Number(req.params.id),
+        req.user!.id,
+        req.body,
+        res.locals.requestId
+      );
+      return sendSuccess(res, data);
+    } catch (err) {
+      next(err);
+    }
+  }
 }
